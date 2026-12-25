@@ -36,11 +36,15 @@ Leo's answer is threefold:
 
 | Doc | What it covers |
 |---|---|
+| [`docs/TESTING.md`](docs/TESTING.md) | **Start here** — install the APK on your TV and test it |
 | [`docs/PLAN.md`](docs/PLAN.md) | The master plan: architecture, budgets, milestones, risks |
 | [`docs/adr/0001-html-engine.md`](docs/adr/0001-html-engine.md) | Why WebView, and why not GeckoView or a custom engine |
-| [`docs/DEVICE-PROBE.md`](docs/DEVICE-PROBE.md) | How to collect the facts we still need from your TV |
+| [`docs/DEVICE-PROBE.md`](docs/DEVICE-PROBE.md) | Optional: collect device facts over `adb` if you ever want to |
 
 ## Building
+
+> **Want to try it?** Download the APK: <https://github.com/Man3ric/Leo/releases/tag/dev-latest>
+> then follow [`docs/TESTING.md`](docs/TESTING.md). No command line needed.
 
 Requires **JDK 17** and the **Android SDK (platform 35, build-tools 35.0.0)**.
 

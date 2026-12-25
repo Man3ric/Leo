@@ -99,6 +99,22 @@ class BrowserHost(
         webView?.loadUrl(url)
     }
 
+    /**
+     * Shows the built-in start page.
+     *
+     * Handed to the WebView as a data URL: no file access, no asset loader,
+     * no download before the first frame.
+     */
+    fun loadStartPage(summary: String = "") {
+        webView?.loadDataWithBaseURL(
+            "https://leo.local/",
+            StartPage.html(summary = summary),
+            "text/html",
+            "UTF-8",
+            null,
+        )
+    }
+
     fun currentUrl(): String? = webView?.url
 
     fun canGoBack(): Boolean = webView?.canGoBack() == true

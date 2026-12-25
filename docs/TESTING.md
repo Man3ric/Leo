@@ -1,0 +1,125 @@
+# Installing and testing Leo on your TV
+
+No command line, no `adb`, no scripts. You need: the APK file, the TV's remote,
+and your phone (to download the file and, optionally, to photograph the screen).
+
+---
+
+## 1. Get the APK
+
+**On your phone** — open this link and download the file:
+
+> **https://github.com/Man3ric/Leo/releases/tag/dev-latest**
+
+Download `leo-dev.apk`. (The page also has a `leo-dev.apk.sha256` checksum, for the
+curious.)
+
+If the link asks you to sign in to GitHub, use the **Code → Download ZIP** route
+instead: <https://github.com/Man3ric/Leo/archive/refs/heads/main.zip> — no, that is
+the source, not the app; use the releases link above.
+
+### Getting the file onto the TV
+
+Pick whichever is easiest for you:
+
+| Method | How |
+|---|---|
+| **The TV's own browser** | Open the releases link *in the TV's browser*, download `leo-dev.apk`, then open it from the TV's **Downloads** app |
+| **A file manager on the TV** | Copy the APK onto a USB stick or SD card, plug it into the TV, open it with the TV's file manager |
+| **Wi-Fi transfer** | Any app that sends files over your local network (LocalSend, Snapdrop, KDE Connect, a shared cloud drive) — send the APK to the TV, then open it from the TV's file manager or Downloads app |
+
+### Allow the install
+
+Android blocks APKs from unknown sources by default. The TV will offer to turn the
+permission on the first time ("Settings → Security → Install unknown apps" for the
+app you are installing from). Allow it, then install.
+
+If the TV has no file manager at all, open the APK from the **Downloads** app
+(Settings → Apps → see system apps → Downloads), or install a file manager first.
+
+---
+
+## 2. Two-minute test
+
+Turn the TV on. Leo should appear in the **app row** on the home screen (and, if your
+TV shows a full app list, under "Apps" / "Leo").
+
+Press **OK** on Leo. You get a small home screen with three buttons:
+
+| Button | What to check |
+|---|---|
+| **Browse** | Opens the browser with a grid of site tiles. Move with the D-pad, press **OK** on a tile. This proves the WebView works on your TV. |
+| **Diagnostics** | Prints what Leo found out about the TV. **Photograph this screen** — that is the most valuable thing you can send me. |
+| **Settings** | Choose a performance profile (Auto / Conservative / Balanced / Turbo) and toggle ad blocking. |
+
+While you are in the browser:
+
+- The bottom bar has **Back**, **Forward**, **Reload**, a URL field and **Go**.
+- Type a URL with the TV's own keyboard (OK on the URL field), or use the tiles.
+- Press **BACK** to go back a page.
+
+### The photograph that helps most
+
+Open **Diagnostics** and take one photo of the screen. The top block is plain English:
+
+```
+SUMMARY
+Web browser : OK (com.google.android.webview 122.0.6261.119)
+Video        : 1080p hardware decode OK
+Memory       : 2048 MB total, 812 MB free
+Profile      : Balanced
+DRM          : L1 (full HD possible)
+```
+
+Scroll down if you want the rest — a photo of the whole report is even better, but
+**the SUMMARY block alone is enough**.
+
+---
+
+## 3. What to send back
+
+1. **A photo of the Diagnostics SUMMARY** (and the TV's model name if you can see it:
+   Settings → About, or the sticker on the back of the set).
+2. **The streaming sites you actually watch** — the list on the start page is a
+   placeholder. Tell me your real watch list and I will make it the default.
+3. **What worked and what did not:**
+   - Did the start page render? Were the tiles visible?
+   - Did a site load? Was it the desktop or mobile layout?
+   - Did a video play? Full screen? With sound? Did it stutter?
+   - Did anything crash, show a black screen, or freeze?
+4. **How the TV felt**: sluggish, warm to the touch after a few minutes, or fine?
+5. **What is on the TV already**: the stock browser's speed on the same site is the
+   baseline to beat.
+
+---
+
+## 4. What this build does not do yet
+
+This is the M0 foundation build. It is deliberately small so the fundamentals can be
+verified on your hardware first:
+
+| Not yet | Planned for |
+|---|---|
+| A proper home page with your favourite sites | M1 |
+| An on-screen keyboard of our own (the TV's own keyboard is used today) | M1 |
+| History and bookmarks screens | M1 |
+| Fullscreen video polish, subtitles, resume position | M2 |
+| The native player for direct `.m3u8` / `.mpd` links | M2 |
+| Bookmarks, "continue watching", the real portal | M4 |
+
+If something is broken, that is exactly what this build is for — finding it now is
+much cheaper than finding it after all of the above exists.
+
+---
+
+## 5. If something goes wrong on the TV
+
+- **App won't install:** the TV may be below Android 11 (Leo needs Android 11 / API 30
+  or newer). Some TVs also block third-party APKs entirely — check Settings → Security.
+- **App installs but shows a black browser:** press BACK and reopen; if the start page
+  never appears, photograph the Diagnostics screen — that will show whether the device
+  has a WebView at all.
+- **"App not installed" / signature error:** an older Leo build with a different
+  signature may still be present. Uninstall it first, then install again.
+- **Nothing happens on the remote:** some TV remotes need the app to be launched from
+  the app row first; after that, D-pad and OK work everywhere in Leo.

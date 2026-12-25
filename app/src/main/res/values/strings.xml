@@ -19,6 +19,7 @@
     <string name="browser_no_webview">No WebView provider is installed on this device.</string>
 
     <string name="diagnostics_title">Diagnostics</string>
+    <string name="diagnostics_hint">Take a photo of this screen — it is what we need to tune Leo for your TV.</string>
     <string name="diagnostics_running">Probing device…</string>
     <string name="diagnostics_refresh">Re-run probe</string>
     <string name="diagnostics_share">Share report</string>

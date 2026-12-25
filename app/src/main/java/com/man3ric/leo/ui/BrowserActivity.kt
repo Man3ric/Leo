@@ -13,6 +13,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import com.man3ric.leo.R
 import com.man3ric.leo.core.CapabilityProbe
+import com.man3ric.leo.core.CapabilityReport
 import com.man3ric.leo.core.LeoApplication
 import com.man3ric.leo.core.PrefStore
 import com.man3ric.leo.core.ProfileSelector
@@ -69,7 +70,20 @@ class BrowserActivity : ComponentActivity() {
         wireBack()
 
         val startUrl = intent?.getStringExtra(EXTRA_URL)
-        if (!startUrl.isNullOrBlank()) host.loadUrl(startUrl)
+        if (!startUrl.isNullOrBlank()) {
+            host.loadUrl(startUrl)
+        } else {
+            host.loadStartPage(deviceSummary(report))
+        }
+    }
+
+    /** One line about this device, shown on the start page. */
+    private fun deviceSummary(report: CapabilityReport?): String {
+        if (report == null) return "Leo is starting up…"
+        val mb = 1024L * 1024L
+        val profile = com.man3ric.leo.core.Diagnostics.profileFor(report)
+        return "Leo · ${report.totalRamBytes / mb} MB RAM · ${report.androidRelease} " +
+            "· $profile profile · 1080p: ${if (report.canDecode1080p()) "yes" else "no"}"
     }
 
     private fun buildShim(totalRamBytes: Long, panelWidth: Int, panelHeight: Int): String {

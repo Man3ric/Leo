@@ -3,12 +3,70 @@ package com.man3ric.leo.core
 /**
  * Turns a [CapabilityReport] into the text we show on screen and share.
  *
- * Pure so it can be unit-tested without an Android device, and because the
- * exact wording is something we will iterate on while talking to users.
+ * Two audiences:
+ *
+ * - the **summary**, in plain English, at the top — this is what a person can
+ *   read off a TV screen in a photograph and understand;
+ * - the **details**, for the people who will act on it (us).
  */
 object Diagnostics {
 
+    private const val MB = 1024L * 1024L
+
+    /** The profile the device would get, ignoring any user override. */
+    fun profileFor(report: CapabilityReport): DeviceProfile = ProfileSelector.select(
+        ProfileInputs(
+            totalRamBytes = report.totalRamBytes,
+            memoryClassMb = report.memoryClassMb,
+            lowRam = report.lowRam,
+            maxVideoWidth = report.bestHardwareVideo()?.maxWidth ?: 0,
+            maxVideoHeight = report.bestHardwareVideo()?.maxHeight ?: 0,
+            maxVideoFrameRate = report.bestHardwareVideo()?.maxFrameRate ?: 0,
+            hasHardwareAvc = report.videoCodecs.any {
+                it.mimeType == "video/avc" && it.hardwareOnly
+            },
+        ),
+    )
+
+    /** Plain English, five lines, readable from across a room. */
+    fun summary(report: CapabilityReport): String = buildString {
+        val provider = report.webViewPackage
+        if (provider == null) {
+            appendLine("Web browser : MISSING - this device has no WebView provider")
+            appendLine("               Leo can play direct media links only")
+        } else {
+            appendLine("Web browser : OK ($provider ${report.webViewVersion ?: ""})".trim())
+        }
+
+        appendLine(
+            if (report.canDecode1080p()) {
+                "Video        : 1080p hardware decode OK"
+            } else {
+                "Video        : no 1080p hardware decode found"
+            }
+        )
+        appendLine(
+            "Memory       : ${report.totalRamBytes / MB} MB total, ${report.availableRamBytes / MB} MB free",
+        )
+        appendLine("Profile      : ${profileFor(report).label}")
+        appendLine(
+            "DRM          : ${report.widevineSecurityLevel ?: "none"} " +
+                "(${widevineMeaning(report.widevineSecurityLevel)})",
+        )
+    }
+
+    private fun widevineMeaning(level: String?): String = when (level) {
+        "L1" -> "full HD possible"
+        "L3" -> "services may cap at 720p"
+        else -> "DRM sites will not play"
+    }
+
+    /** The full report. */
     fun format(report: CapabilityReport): String = buildString {
+        line("SUMMARY")
+        append(summary(report))
+        append('\n')
+
         line("DEVICE")
         kv("model", "${report.manufacturer} ${report.deviceModel}")
         kv("android", "${report.androidRelease} (API ${report.sdkInt})")
@@ -17,8 +75,8 @@ object Diagnostics {
         kv("gles", report.glEsVersion ?: "unknown")
 
         line("MEMORY")
-        kv("total", "${report.totalRamBytes / (1024 * 1024)} MB")
-        kv("available", "${report.availableRamBytes / (1024 * 1024)} MB")
+        kv("total", "${report.totalRamBytes / MB} MB")
+        kv("available", "${report.availableRamBytes / MB} MB")
         kv("heap class", "${report.memoryClassMb} MB")
         kv("low-ram flag", report.lowRam.toString())
 
@@ -43,7 +101,7 @@ object Diagnostics {
                 kv(
                     codec.mimeType,
                     "${codec.maxWidth}x${codec.maxHeight}@${codec.maxFrameRate}fps " +
-                        "${(codec.maxBitrate / 1_000_000.0).let { String.format("%.1f", it) }}Mbps [$kind]",
+                        "${String.format("%.1f", codec.maxBitrate / 1_000_000.0)}Mbps [$kind]",
                 )
             }
         }
@@ -61,19 +119,7 @@ object Diagnostics {
         kv("hosts", Blocklist.size.toString())
 
         line("PROFILE")
-        kv("selected", ProfileSelector.select(
-            ProfileInputs(
-                totalRamBytes = report.totalRamBytes,
-                memoryClassMb = report.memoryClassMb,
-                lowRam = report.lowRam,
-                maxVideoWidth = report.bestHardwareVideo()?.maxWidth ?: 0,
-                maxVideoHeight = report.bestHardwareVideo()?.maxHeight ?: 0,
-                maxVideoFrameRate = report.bestHardwareVideo()?.maxFrameRate ?: 0,
-                hasHardwareAvc = report.videoCodecs.any {
-                    it.mimeType == "video/avc" && it.hardwareOnly
-                },
-            ),
-        ).label)
+        kv("selected", profileFor(report).label)
     }
 
     private fun StringBuilder.line(title: String) {

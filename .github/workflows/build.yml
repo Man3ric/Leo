@@ -140,6 +140,37 @@ jobs:
           path: app/build/reports/tests/**
           if-no-files-found: ignore
 
+  publish:
+    name: Publish dev APK
+    needs: build
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download the built APK
+        uses: actions/download-artifact@v8
+        with:
+          name: leo-apk
+          path: apk
+
+      - name: Publish a rolling dev release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          APK=$(find apk/release -name '*.apk' | head -1)
+          cp "$APK" out/leo-dev.apk
+          sha256sum out/leo-dev.apk > out/leo-dev.apk.sha256
+          gh release delete dev-latest --yes --cleanup-tag > /dev/null 2>&1 || true
+          gh release create dev-latest \
+            --target "$GITHUB_SHA" \
+            --title "Leo dev build" \
+            --notes "Automated build of commit $GITHUB_SHA. Install on an Android TV (Android 11+). See docs/TESTING.md." \
+            out/leo-dev.apk out/leo-dev.apk.sha256
+          echo "::notice title=Dev APK published::https://github.com/$GITHUB_REPOSITORY/releases/tag/dev-latest"
+
   release:
     name: Signed release
     needs: build

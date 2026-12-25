@@ -14,6 +14,14 @@
         android:textSize="@dimen/text_title"
         android:textStyle="bold" />
 
+    <TextView
+        android:layout_width="match_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/space_xs"
+        android:text="@string/diagnostics_hint"
+        android:textColor="@color/leo_text_dim"
+        android:textSize="@dimen/text_body" />
+
     <ScrollView
         android:layout_width="match_parent"
         android:layout_height="0dp"
@@ -25,10 +33,11 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:fontFamily="monospace"
+            android:lineSpacingMultiplier="1.15"
             android:text="@string/diagnostics_running"
             android:textColor="@color/leo_text"
             android:textIsSelectable="false"
-            android:textSize="@dimen/text_mono" />
+            android:textSize="@dimen/text_report" />
     </ScrollView>
 
     <LinearLayout
