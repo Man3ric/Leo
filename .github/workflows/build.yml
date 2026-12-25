@@ -94,12 +94,36 @@ jobs:
             exit 1
           fi
           SIZE=$(stat -c%s "$APK")
-          echo "release APK: $APK"
-          echo "size: $SIZE bytes (budget: $LIMIT bytes)"
+          DEBUG_APK=$(find app/build/outputs/apk/debug -name '*.apk' | head -1 || true)
+          DEBUG_SIZE=0
+          [ -n "$DEBUG_APK" ] && DEBUG_SIZE=$(stat -c%s "$DEBUG_APK")
+          echo "release APK: $APK ($SIZE bytes), debug: $DEBUG_SIZE bytes, budget $LIMIT bytes"
+          echo "::notice title=APK size::release=$SIZE debug=$DEBUG_SIZE budget=$LIMIT"
+          echo "| APK | bytes |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          echo "| release | $SIZE |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| debug | $DEBUG_SIZE |" >> "$GITHUB_STEP_SUMMARY"
           if [ "$SIZE" -gt "$LIMIT" ]; then
             echo "::error::release APK is $((SIZE - LIMIT)) bytes over the 8 MB budget"
             exit 1
           fi
+
+      - name: Report unit test results
+        if: always()
+        run: |
+          set +e
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          tests = failures = errors = skipped = 0
+          for path in glob.glob("app/build/test-results/**/*.xml", recursive=True):
+              root = ET.parse(path).getroot()
+              tests += int(root.get("tests", 0))
+              failures += int(root.get("failures", 0))
+              errors += int(root.get("errors", 0))
+              skipped += int(root.get("skipped", 0))
+          print(f"tests={tests} failures={failures} errors={errors} skipped={skipped}")
+          print(f"::notice title=Unit tests::tests={tests} failures={failures} errors={errors} skipped={skipped}")
+          PY
 
       - name: Upload APKs
         uses: actions/upload-artifact@v7
