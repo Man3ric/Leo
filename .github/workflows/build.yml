@@ -160,17 +160,31 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
+          set +e
           mkdir -p out
           APK=$(find apk/release -name '*.apk' | head -1)
           cp "$APK" out/leo-dev.apk
           sha256sum out/leo-dev.apk > out/leo-dev.apk.sha256
-          gh release delete dev-latest --yes --cleanup-tag > /dev/null 2>&1 || true
-          gh release create dev-latest \
-            --target "$GITHUB_SHA" \
-            --title "Leo dev build" \
-            --notes "Automated build of commit $GITHUB_SHA. Install on an Android TV (Android 11+). See docs/TESTING.md." \
-            out/leo-dev.apk out/leo-dev.apk.sha256
+          {
+            echo "sha: $GITHUB_SHA"
+            echo "apk: $APK"
+            ls -l out
+            echo "--- delete previous ---"
+            gh release delete dev-latest --yes --cleanup-tag
+            echo "--- create ---"
+            gh release create dev-latest \
+              --target "$GITHUB_SHA" \
+              --title "Leo dev build" \
+              --notes "Automated build of commit $GITHUB_SHA. Install on an Android TV (Android 11+). See docs/TESTING.md." \
+              out/leo-dev.apk out/leo-dev.apk.sha256
+            echo "gh exit: $?"
+          } > publish.log 2>&1
+          status=$?
+          if [ $status -ne 0 ] || ! grep -q "gh exit: 0" publish.log; then
+            base64 -w0 publish.log > publish.b64
+            echo "::error title=Publish failed::$(cat publish.b64)"
+            exit 1
+          fi
           echo "::notice title=Dev APK published::https://github.com/$GITHUB_REPOSITORY/releases/tag/dev-latest"
 
   release:
