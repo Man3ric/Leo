@@ -159,6 +159,7 @@ jobs:
       - name: Publish a rolling dev release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set +e
           mkdir -p out
