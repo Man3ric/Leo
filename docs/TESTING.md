@@ -11,12 +11,11 @@ and your phone (to download the file and, optionally, to photograph the screen).
 
 > **https://github.com/Man3ric/Leo/releases/tag/dev-latest**
 
-Download `leo-dev.apk`. (The page also has a `leo-dev.apk.sha256` checksum, for the
-curious.)
+Tap **leo-dev.apk** (about 2.9 MB). The page also has a `leo-dev.apk.sha256`
+checksum, for the curious.
 
-If the link asks you to sign in to GitHub, use the **Code → Download ZIP** route
-instead: <https://github.com/Man3ric/Leo/archive/refs/heads/main.zip> — no, that is
-the source, not the app; use the releases link above.
+The build is signed with Leo's preview key, so it installs normally and updates in
+place over later preview builds.
 
 ### Getting the file onto the TV
 
@@ -27,6 +26,7 @@ Pick whichever is easiest for you:
 | **The TV's own browser** | Open the releases link *in the TV's browser*, download `leo-dev.apk`, then open it from the TV's **Downloads** app |
 | **A file manager on the TV** | Copy the APK onto a USB stick or SD card, plug it into the TV, open it with the TV's file manager |
 | **Wi-Fi transfer** | Any app that sends files over your local network (LocalSend, Snapdrop, KDE Connect, a shared cloud drive) — send the APK to the TV, then open it from the TV's file manager or Downloads app |
+| **The TV's file manager opening a URL** | If the TV has a file manager that can "download from URL", point it at the direct link: <https://github.com/Man3ric/Leo/releases/download/dev-latest/leo-dev.apk> |
 
 ### Allow the install
 

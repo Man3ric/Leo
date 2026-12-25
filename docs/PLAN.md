@@ -532,7 +532,10 @@ Each milestone ends with a measurable gate, not a demo.
 - *Deliverable:* installable APK that prints a full capability report
 
 **Outcome (2026-12-25):** the project builds green in CI, the release APK is inside
-the 8 MB budget with room to spare, and the JVM unit tests pass. The M0 gate is
+the 8 MB budget with room to spare (2.91 MB), and the JVM unit tests pass (33). Every
+push publishes a **signed preview build** at
+<https://github.com/Man3ric/Leo/releases/tag/dev-latest>, so the app can be installed
+on the TV and updated in place without any release key handling. The M0 gate is
 *half* met: the APK exists and the probe is implemented, but "installs and reports its
 own capabilities" can only be confirmed on the actual TV — that is the next step.
 
