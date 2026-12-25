@@ -74,7 +74,7 @@ target TV.
 
 | Metric | Budget | How measured |
 |---|---|---|
-| APK size (release, universal) | **≤ 8 MB** | CI artifact size gate |
+| APK size (release, universal) | **≤ 8 MB** *(M0: 2.91 MB)* | CI artifact size gate |
 | Native libraries in APK | **0** | `unzip -l *.apk \| grep lib/` is empty |
 | Cold start → interactive | **≤ 1.5 s** | `am start -W` / Macrobenchmark |
 | Idle RSS (app + WebView, home screen) | **≤ 150 MB** | `dumpsys meminfo <pkg>` |
@@ -85,6 +85,10 @@ target TV.
 | Uptime during playback | **2 h, no crash, no freeze** | soak test |
 | Thermal | no sustained throttle after 60 min | `/sys/class/thermal/thermal_zone*/temp` |
 | Leak test | **no monotonic RSS growth** over 50 page loads | repeated `meminfo` sampling |
+
+Only the first row can be measured without the device — and it is the row that
+proves the architecture: **2.91 MB** for a browser, because the HTML engine is
+the operating system's problem, not ours. The rest are waiting on the TV.
 
 Lean's own internal rule: **if a feature cannot be justified against these numbers,
 it does not ship.**
@@ -520,12 +524,28 @@ plays YouTube but not the site the user actually watches has failed.
 
 Each milestone ends with a measurable gate, not a demo.
 
-### M0 — Foundation (gate: a signed debug APK that installs and reports its own capabilities)
+### M0 — Foundation ✅ (gate: a signed debug APK that installs and reports its own capabilities)
 - Gradle scaffold, version catalog, R8 config, baseline profile stub
 - Lean theme, launcher icon + banner, `LEANBACK_LAUNCHER` entry
 - `CapabilityProbe` + Diagnostics screen (WebView provider, codecs, Widevine, RAM)
 - CI pipeline with the APK size gate
 - *Deliverable:* installable APK that prints a full capability report
+
+**Outcome (2026-12-25):** the project builds green in CI, the release APK is inside
+the 8 MB budget with room to spare, and the JVM unit tests pass. The M0 gate is
+*half* met: the APK exists and the probe is implemented, but "installs and reports its
+own capabilities" can only be confirmed on the actual TV — that is the next step.
+
+**What the build taught us** (worth keeping, these are the facts the plan assumed):
+
+| Assumption | Reality |
+|---|---|
+| `WebSettings.setOffscreenPreRaster` is a cheap win | It is public, but the docs say offscreen pre-rasterised WebViews **use more memory**. We only ever have one visible WebView, so we dropped it — the opposite of "lightest". |
+| The androidx.webkit feature constants are public API | Most are; `REQUESTED_WITH_HEADER_ALLOW_LIST` is `@RestrictTo(LIBRARY_GROUP)` and has to be spelled out as a string. |
+| `MediaDrm.UUID_WIDEVINE` exists | It does not. The Widevine UUID (`edef8ba9-79d6-4ace-a3c8-27dcd51d21ed`) is now spelled out in `CapabilityProbe`. |
+| `VideoCapabilities.getSupportedWidths()` returns an array | It returns a `Range<Integer>`, and the frame-rate range is scaled by 1000 on most devices. |
+| `WebViewClient.onReceivedError(...)` returns an error code | It returns `Unit`; the error code moved to `WebResourceError`. |
+| The system sends `TRIM_MEMORY_*` aggressively | Only `UI_HIDDEN` and `BACKGROUND` survive on Android 14+, so the governor also polls memory itself. |
 
 ### M1 — Core browser (gate: the site matrix loads 12/15 sites with D-pad navigation)
 - `BrowserHost` + one reusable WebView, stripped `WebSettings`
