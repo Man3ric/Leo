@@ -5,7 +5,27 @@
 
 - **Target:** Android TV, Android 11 (API 30) minimum, ~2 GB RAM, 4K 55" panel, low-end SoC
 - **Not a general-purpose browser.** Single tab, no extensions, no sync, no account.
-- **Status:** planning. Implementation starts at M0 (see Roadmap).
+- **Status:** implementation started at M0 (see Roadmap).
+
+---
+
+## 0. Decisions locked
+
+Confirmed with the project owner before M0 began:
+
+| Question | Decision | Consequence |
+|---|---|---|
+| Google Play Services / Play Store on the TV? | **Yes** | A Chromium WebView provider exists and can be updated. Risks R1/R2 drop from "critical" to "watch". The WebView path in ADR 0001 stands. |
+| Must DRM services (Netflix, Prime, Disney+) work? | **No — free/ad-supported streaming is the requirement** | We keep the Widevine *probe* (it costs one line and explains a lot), but we do **not** build the DRM playback path: no `DefaultDrmSessionManager`, no EME work beyond the permission grant, no DRM handoff. If that changes later, §6.3 is where it goes. |
+| Ad/tracker blocking in scope? | **Yes** | The local blocklist ships in M1/M2 rather than M4 — on a weak SoC, ad scripts are one of the biggest causes of jank and memory pressure. |
+| What next? | **Start M0** | Scaffold, CI, capability probe, diagnostics. |
+
+One correction that research turned up after the plan was first written: **from
+Android 14 the system no longer delivers `TRIM_MEMORY_COMPLETE`, `MODERATE` or the
+`RUNNING_*` levels**, and `onLowMemory()` is never called. On our Android 11 target
+every level still arrives, but the governor in §5.1 is written with threshold
+comparisons and pairs the framework signals with a proactive check of our own
+(`ActivityManager.MemoryInfo`), so it stays correct on newer devices.
 
 ---
 
@@ -215,16 +235,20 @@ it *with a visible warning*.
 
 ### 5.1 Memory governor
 
-A `ComponentCallbacks2` implementation, plus lifecycle hooks:
+A `ComponentCallbacks2` implementation, plus lifecycle hooks. Levels are compared as
+thresholds (`>=`), never as exact values, and every level that Android 14 retired is
+backed by a proactive check of our own.
 
 | Signal | Action |
 |---|---|
 | `onTrimMemory(TRIM_MEMORY_RUNNING_LOW)` | Clear WebView HTTP cache (`clearCache(true)` — cheap, async), drop prefetched tiles, cancel pending loads, release the diagnostics buffers |
 | `onTrimMemory(TRIM_MEMORY_RUNNING_CRITICAL)` | Also `webView.stopLoading()`, `pauseTimers()`, `CookieManager.flush()`, clear `WebStorage` for non-essential origins |
 | `onTrimMemory(TRIM_MEMORY_UI_HIDDEN)` | `webView.onPause()`, stop the player unless it is the foreground activity, release the `SurfaceView` |
+| `onTrimMemory(TRIM_MEMORY_BACKGROUND)` | Trim caches; the page stays loaded so returning to it is instant |
 | `onTrimMemory(TRIM_MEMORY_COMPLETE)` | **Cold reset:** `destroy()` the WebView, drop the player, clear all caches. Rebuild lazily on next use |
 | `Activity.onStop()` (no player active) | Release the decoder and the `SurfaceView` so the OS reclaims ~40 MB immediately |
-| `onLowMemory()` | Same as `TRIM_MEMORY_COMPLETE` |
+| **Proactive check** (every 30 s during playback, and before starting a stream) | If `MemoryInfo.availMem` falls below `totalMem / 6` or `lowMemory` is set, trim caches ourselves — this is what covers Android 14+, where the aggressive trim levels no longer arrive |
+| `onLowMemory()` | Same as `TRIM_MEMORY_COMPLETE` (never called from Android 14) |
 
 The **cold reset** is the trick that keeps Leo alive on a starved device: it is
 cheaper and more reliable than trying to shrink a Chromium renderer, and a fresh
@@ -317,9 +341,11 @@ This is why the Widevine probe is a first-class feature (§6.3).
   transport UI. Optional (M4) — it costs a service process, which conflicts with
   our "one process" rule, so it is behind a flag.
 
-### 6.3 DRM probe
+### 6.3 DRM probe (informational only)
 
-On first run (and on demand from the Diagnostics screen):
+Per §0, DRM playback is **out of scope**: the product requirement is free and
+ad-supported streaming. We still probe Widevine, because it costs one property read
+and it explains surprises:
 
 ```kotlin
 val drm = MediaDrm(MediaDrm.UUID_WIDEVINE)
@@ -335,8 +361,9 @@ Interpretation we show the user:
 | **L3** | Software decryption → most services cap at 480p–720p |
 | **none** | No Widevine → DRM sites will not play at all; clear-mode HLS/DASH still works |
 
-This is shown **before** the user goes hunting for a "broken" site, because an L3
-device is the single most common reason a DRM site refuses to play in full HD.
+If DRM ever comes back into scope, the work is: a `DefaultDrmSessionManager` on the
+native player (§6.2), the `RESOURCE_PROTECTED_MEDIA_ID` grant (already implemented),
+and a DRM handoff experiment — see M6.
 
 ### 6.4 Capability probe
 
@@ -511,6 +538,8 @@ Each milestone ends with a measurable gate, not a demo.
 - EME permission grant, DRM probe surfaced in the UI
 - Native Media3 player: HLS / DASH / progressive, `SurfaceView`, custom TV controls
 - URL → native player handoff; media-key routing
+- **Local ad/tracker blocklist active by default** (mechanism ships in M0, list and
+  tuning land here) — measurable saving on every streaming site
 
 ### M3 — Lightness (gate: RSS ≤ 400 MB during playback, cold start ≤ 1.5 s, no leak over 50 pages)
 - Memory governor + cold reset
@@ -522,7 +551,6 @@ Each milestone ends with a measurable gate, not a demo.
 ### M4 — TV polish (gate: a non-technical user can find and play a stream with the remote only)
 - Settings screen (lean, self-explanatory), search, "continue watching"
 - Subtitle handling, resume position, playback speed
-- Optional ad/tracker block list (local, embedded, no network updates)
 - Media session / system transport integration (behind a flag)
 
 ### M5 — Release (gate: reproducible signed artifact + checksum + install instructions)
@@ -542,13 +570,13 @@ Each milestone ends with a measurable gate, not a demo.
 
 | # | Risk | Impact | Likelihood | Mitigation |
 |---|---|---|---|---|
-| R1 | **No WebView provider on the TV** (AOSP images without Play Store) | Critical — no browsing at all | Medium | Probe at startup; degrade to Path C with a clear message; ship a GeckoView compat variant in M6 if needed |
-| R2 | **Old/limited WebView provider** (no MSE, no EME, no HLS) | High — many sites unplayable | Medium | Gate every feature on `WebViewFeature`; route media to the native player (Path B) |
-| R3 | **Widevine L3 or absent** | High — DRM sites capped or broken | Medium–High | Probe and display the level up front; document it; no software workaround exists |
+| R1 | **No WebView provider on the TV** (AOSP images without Play Store) | Critical — no browsing at all | **Low** (Play Store confirmed present) | Probe at startup anyway; degrade to Path C with a clear message; GeckoView compat variant only if the probe says otherwise |
+| R2 | **Old/limited WebView provider** (no MSE, no EME, no HLS) | High — many sites unplayable | Low–Medium | Gate every feature on `WebViewFeature`; route media to the native player (Path B) |
+| R3 | **Widevine L3 or absent** | Medium — DRM sites capped, but DRM is out of scope | Medium | Probe and display the level up front; no software workaround exists and none is needed |
 | R4 | **Thermal throttling** during long 1080p decode | High — quality collapse after ~30 min | Medium | Hardware decode only; 1080p (not 4K) ceiling; keep the SoC idle otherwise; soak-test with thermal logging |
-| R5 | **LMK kills the app** during playback | High — user-visible crash | Medium | Memory governor, cold reset, no background work, strict RSS budget |
+| R5 | **LMK kills the app** during playback | High — user-visible crash | Medium | Memory governor, cold reset, proactive pressure check, no background work, strict RSS budget |
 | R6 | Sites detect the browser and serve the desktop experience | Medium — RAM blowup | Medium | TV-tuned UA by default, device-memory shim, per-site "use mobile version" one-tap override |
-| R7 | Ads/scripts dominate CPU on a weak SoC | Medium — stutter | High | Optional local block list; native playback path bypasses page ads entirely |
+| R7 | Ads/scripts dominate CPU on a weak SoC | Medium — stutter | High | Local block list (now in scope); native playback path bypasses page ads entirely |
 | R8 | Decoders can't do 1080p60 (only 1080p30) | Medium — judder on action content | Medium | Probe real capabilities; if 60 fps is unsupported, prefer 1080p30 over 720p60 |
 | R9 | No TV IME for text entry | Low–Medium | Medium | Ship our own on-screen keyboard |
 | R10 | The site matrix is dominated by one big player (e.g. a single JS app) | Medium — a single site breaks the app | Medium | Isolate failures: a page crash must not take the browser down; always offer the native player for the same URL |
@@ -567,27 +595,26 @@ AppCompat/Material widgets · a bundled HTML engine.
 
 ---
 
-## 14. Open questions
+## 14. Questions still open
 
-These need answers from the device or from you (see §15 of this document and
-[`DEVICE-PROBE.md`](DEVICE-PROBE.md)):
+Answered in §0; these remain, and all of them are measurable on the device rather than
+debatable:
 
-1. **Does the TV have Google Play Services / Play Store?** Decides whether a Chromium
-   WebView provider exists and can be updated. (R1, R2 — highest impact.)
-2. **Must DRM services work (Netflix, Prime Video, Disney+)?** Decides how much effort
-   goes into the native DRM path and whether L3 is acceptable.
-3. **What exactly is the SoC?** Decides the real decode ceiling (1080p30 vs 1080p60)
-   and whether 4K HEVC is even on the table.
-4. **Is 4K output wanted at all?** A 4K stream through a 1080p decoder is strictly worse
-   than a 1080p stream. We propose capping at the decoder's ceiling by default.
-5. **Do we ship the ad/tracker block list?** It measurably reduces RAM and CPU on
-   streaming sites, at the cost of a maintenance burden and the occasional breakage.
+1. **What exactly is the SoC?** Decides the real decode ceiling (1080p30 vs 1080p60)
+   and whether 4K HEVC is even on the table. → the diagnostics screen answers this.
+2. **Is 4K output wanted at all?** A 4K stream through a 1080p decoder is strictly worse
+   than a 1080p stream. We cap at the decoder's ceiling by default; the user can
+   override if their device can really do it.
+3. **How long is the blocklist?** It needs a maintenance owner. Start with the
+   conservative list in M0 and grow it with measured evidence from the site matrix.
+4. **Which sites are in the acceptance matrix?** The user's actual watch list is worth
+   more than our guesses — it should drive the M1 gate.
 
 ---
 
 ## 15. Next action
 
-1. Run the device probe on the target TV ([`DEVICE-PROBE.md`](DEVICE-PROBE.md)) and
-   paste the report back. This turns assumptions R1–R8 into facts.
-2. Answer the five open questions above.
-3. Start M0.
+1. **M0 is in flight** — see [`../README.md`](../README.md) for the build.
+2. Install the debug APK on the target TV and open **Diagnostics**; send the report.
+   That converts the remaining assumptions into facts.
+3. Then M1: the real browser loop (navigation, URL entry, D-pad, keyboard).

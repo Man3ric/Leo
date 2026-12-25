@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The focus ring: a thick accent stroke. This is the only affordance a
+     remote user has, so it is deliberately loud. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/leo_surface_raised" />
+    <stroke
+        android:width="@dimen/focus_stroke"
+        android:color="@color/leo_focus_ring" />
+    <corners android:radius="@dimen/corner_radius" />
+</shape>

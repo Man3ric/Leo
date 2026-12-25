@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      No AppCompat, no Material. The platform Material theme is enough for a
+      fullscreen TV app and costs zero extra dependencies.
+    -->
+    <style name="Theme.Leo" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">@color/leo_bg</item>
+        <item name="android:colorAccent">@color/leo_accent</item>
+        <item name="android:colorPrimary">@color/leo_surface</item>
+        <item name="android:colorPrimaryDark">@color/leo_bg</item>
+        <item name="android:textColorPrimary">@color/leo_text</item>
+        <item name="android:textColorSecondary">@color/leo_text_dim</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowContentOverlay">@null</item>
+    </style>
+</resources>

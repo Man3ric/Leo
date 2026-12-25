@@ -40,6 +40,43 @@ Leo's answer is threefold:
 | [`docs/adr/0001-html-engine.md`](docs/adr/0001-html-engine.md) | Why WebView, and why not GeckoView or a custom engine |
 | [`docs/DEVICE-PROBE.md`](docs/DEVICE-PROBE.md) | How to collect the facts we still need from your TV |
 
+## Building
+
+Requires **JDK 17** and the **Android SDK (platform 35, build-tools 35.0.0)**.
+
+```bash
+./gradlew :app:assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
+./gradlew :app:testDebugUnitTest      # JVM unit tests (no device needed)
+./gradlew :app:assembleRelease        # minified release build
+```
+
+CI (`.github/workflows/build.yml`) does the same on every push and **fails the build if
+the release APK exceeds the 8 MB budget**. Release signing uses a `keystore.properties`
+file that is never committed; the tag workflow picks it up from repository secrets.
+
+Installing on a TV without a Play Store:
+
+```bash
+adb connect <TV_IP>:<PORT>            # wireless debugging
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+## Layout
+
+```
+app/src/main/java/com/man3ric/leo/
+├── core/     CapabilityProbe · DeviceProfile · MemoryGovernor · PrefStore · Diagnostics
+├── web/      BrowserHost (the one WebView) · SettingsPolicy · Shim · Blocklist
+└── ui/       PortalActivity · BrowserActivity · DiagnosticsActivity · SettingsActivity
+```
+
+Two rules the codebase enforces:
+
+1. **One WebView.** There is never a second one; `BrowserHost.release()` is the only
+   way out, and it exists for the cold reset.
+2. **No telemetry, ever.** Leo makes no network request of its own. The only thing
+   that talks to the internet is the page the user asked for.
+
 ## License
 
 Apache License 2.0 — see [LICENSE](LICENSE).

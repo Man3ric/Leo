@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Leanback home-row banner (320 x 180). Vector so it costs nothing. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <path
+        android:fillColor="@color/leo_bg"
+        android:pathData="M0,0h320v180h-320z" />
+    <path
+        android:fillColor="@color/leo_surface"
+        android:pathData="M20,34h280v112h-280z" />
+    <path
+        android:fillColor="@color/leo_accent"
+        android:pathData="M108,66 L164,90 L108,114 Z" />
+    <path
+        android:fillColor="@color/leo_text_dim"
+        android:pathData="M186,74h86v9h-86z M186,93h58v9h-58z M186,112h40v9h-40z" />
+</vector>

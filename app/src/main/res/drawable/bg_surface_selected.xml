@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A selected but not focused control: present, but calmer than the focus ring. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/leo_surface" />
+    <stroke
+        android:width="2dp"
+        android:color="@color/leo_accent_dim" />
+    <corners android:radius="@dimen/corner_radius" />
+</shape>
