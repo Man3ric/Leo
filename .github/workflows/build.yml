@@ -55,12 +55,23 @@ jobs:
       - name: Compile, unit test, lint
         run: |
           set +e
-          ./gradlew --no-daemon --console=plain \
-            :app:assembleDebug \
-            :app:assembleRelease \
-            :app:testDebugUnitTest \
-            :app:lintDebug > gradle-build.log 2>&1
-          status=$?
+          # Maven Central rate-limits shared CI addresses (HTTP 429), so retry.
+          for attempt in 1 2 3; do
+            echo "attempt $attempt"
+            ./gradlew --no-daemon --console=plain \
+              :app:assembleDebug \
+              :app:assembleRelease \
+              :app:testDebugUnitTest \
+              :app:lintDebug > gradle-build.log 2>&1
+            status=$?
+            [ $status -eq 0 ] && break
+            if grep -q "429\|Too Many Requests\|Connection reset\|timed out" gradle-build.log; then
+              echo "transient dependency failure, retrying in 30s"
+              sleep 30
+              continue
+            fi
+            break
+          done
           if [ $status -ne 0 ]; then
             python3 scripts/ci-error-report.py gradle-build.log > error-report.txt
             echo "### Gradle build failed" >> "$GITHUB_STEP_SUMMARY"
