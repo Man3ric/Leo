@@ -75,11 +75,11 @@ object CapabilityProbe {
 
     /** Which optional WebView features this provider actually supports. */
     fun webViewFeatures(): Map<String, Boolean> = linkedMapOf(
-        "OFFSCREEN_PRE_RASTER" to supported(WebViewFeature.OFFSCREEN_PRE_RASTER),
         "ALGORITHMIC_DARKENING" to supported(WebViewFeature.ALGORITHMIC_DARKENING),
-        "REQUESTED_WITH_HEADER_ORIGIN_ALLOW_LIST" to
-            supported(WebViewFeature.REQUESTED_WITH_HEADER_ORIGIN_ALLOW_LIST),
         "DOCUMENT_START_SCRIPT" to supported(WebViewFeature.DOCUMENT_START_SCRIPT),
+        "REQUESTED_WITH_HEADER_ALLOW_LIST" to
+            supported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST),
+        "OFF_SCREEN_PRERASTER" to supported(WebViewFeature.OFF_SCREEN_PRERASTER),
     )
 
     private fun supported(feature: String): Boolean = try {
@@ -97,7 +97,7 @@ object CapabilityProbe {
     fun widevineProperty(property: String): String? {
         var drm: MediaDrm? = null
         return try {
-            drm = MediaDrm(MediaDrm.UUID_WIDEVINE)
+            drm = MediaDrm(WIDEVINE_UUID)
             drm.getPropertyString(property)
         } catch (t: Throwable) {
             null
@@ -131,10 +131,10 @@ object CapabilityProbe {
 
                 result += VideoCodec(
                     mimeType = mime,
-                    maxWidth = widths.maxOrNull() ?: 0,
-                    maxHeight = heights.maxOrNull() ?: 0,
-                    maxFrameRate = normalizeFrameRate(frameRates.maxOrNull() ?: 0),
-                    maxBitrate = video.bitrateRange.upper,
+                    maxWidth = maxOf(widths.lower, widths.upper),
+                    maxHeight = maxOf(heights.lower, heights.upper),
+                    maxFrameRate = normalizeFrameRate(maxOf(frameRates.lower, frameRates.upper)),
+                    maxBitrate = if (video.bitrateRange.upper > 0) video.bitrateRange.upper else 0,
                     hardwareOnly = info.isHardwareAccelerated && !info.isSoftwareOnly,
                     implementation = info.name,
                 )
@@ -176,4 +176,13 @@ object CapabilityProbe {
         if (version <= 0) return null
         return "${version shr 16}.${version shr 8 and 0xFF}"
     }
+
+    /**
+     * The Widevine key system UUID: edef8ba9-79d6-4ace-a3c8-27dcd51d21ed.
+     *
+     * Spelled out rather than referenced from MediaDrm, which does not expose
+     * a constant for it.
+     */
+    private val WIDEVINE_UUID: java.util.UUID =
+        java.util.UUID.fromString("edef8ba9-79d6-4ace-a3c8-27dcd51d21ed")
 }

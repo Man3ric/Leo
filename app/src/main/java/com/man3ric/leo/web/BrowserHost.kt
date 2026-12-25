@@ -17,6 +17,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.man3ric.leo.core.Blocklist
@@ -222,17 +223,19 @@ class BrowserHost(
             // Ignore: cookie policy is a preference, not a requirement.
         }
 
-        maybeEnableOffscreenPreRaster(web)
+        maybeEnableDarkening(web)
     }
 
     /**
-     * Pre-rasterising lets the page be ready before it is shown, which removes
-     * the blank frame when moving between the portal and a page.
+     * Free dark mode, when the provider supports it.
+     *
+     * It is a real win on a TV: a dark page at night is easier on the eyes
+     * and, on an OLED panel, cheaper to drive.
      */
-    private fun maybeEnableOffscreenPreRaster(web: WebView) {
+    private fun maybeEnableDarkening(web: WebView) {
         try {
-            if (WebViewFeature.isFeatureSupported(WebViewFeature.OFFSCREEN_PRE_RASTER)) {
-                WebViewCompat.setOffscreenPreRaster(web, true)
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+                WebSettingsCompat.setAlgorithmicDarkeningAllowed(web.settings, true)
             }
         } catch (t: Throwable) {
             // Cosmetic only.
@@ -281,10 +284,11 @@ class BrowserHost(
             listener.onStateChanged(State.LOADING)
             listener.onProgress(0)
             // Fallback path for providers without document-start scripts.
-            if (shimScript != null &&
+            val script = shimScript
+            if (script != null &&
                 !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
             ) {
-                view.evaluateJavascript(shimScript, null)
+                view.evaluateJavascript(script, null)
             }
         }
 
@@ -298,9 +302,8 @@ class BrowserHost(
             view: WebView,
             request: WebResourceRequest,
             error: WebResourceError,
-        ): Int {
+        ) {
             if (request.isForMainFrame) listener.onStateChanged(State.ERROR)
-            return super.onReceivedError(view, request, error)
         }
 
         override fun shouldOverrideUrlLoading(

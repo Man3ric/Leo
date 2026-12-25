@@ -157,7 +157,7 @@ class BrowserActivity : ComponentActivity() {
                 BrowserHost.State.LOADED -> {
                     errorText.visibility = View.GONE
                     progressBar.visibility = View.GONE
-                    host.currentUrl()?.let { urlField.setText(url) }
+                    host.currentUrl()?.let { urlField.setText(it) }
                 }
 
                 BrowserHost.State.ERROR -> {
