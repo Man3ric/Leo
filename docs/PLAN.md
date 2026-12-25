@@ -1,0 +1,593 @@
+# Leo — Master Plan
+
+> **Mission:** the lightest Android TV browser that still streams video at Full HD
+> with the least possible resource usage, on a 2 GB Android 11 TV.
+
+- **Target:** Android TV, Android 11 (API 30) minimum, ~2 GB RAM, 4K 55" panel, low-end SoC
+- **Not a general-purpose browser.** Single tab, no extensions, no sync, no account.
+- **Status:** planning. Implementation starts at M0 (see Roadmap).
+
+---
+
+## 1. The problem, in numbers
+
+A 2 GB Android TV is not a 2 GB computer. Realistic RAM budget on a live Android 11 TV:
+
+| Consumer | Typical |
+|---|---|
+| Kernel + system services + SurfaceFlinger | 250–400 MB |
+| Leanback launcher + TV system apps (Google Play Services if present) | 150–350 MB |
+| **Available for third-party apps** | **~400–700 MB** |
+| A Chromium WebView renderer, idle | 60–120 MB |
+| 1080p H.264/HEVC hardware decode (buffers + reference frames) | 30–80 MB |
+| A second WebView, a JS-heavy page, or ads | 50–200 MB |
+
+Three conclusions drive the entire design:
+
+1. **RAM, not APK size, is the binding constraint.** A 5 MB app can OOM a device; a
+   50 MB app can be fine. Every budget in this document is a *RAM* budget first.
+2. **The engine is the largest single cost, and we do not need to ship it.** The system
+   WebView means zero engine bytes in our APK and lets the OS update it.
+3. **The device has one job while we run.** Leo must be able to *release* memory, not
+   just use it. A browser that never gives memory back will be killed by the LMK
+   during a two-hour film.
+
+### What "maximum Full HD" actually means here
+
+The panel is 4K, but the *decoder* is almost certainly 1080p-class. A cheap 2020–2022
+TV SoC decodes H.264 1080p (often 4K H.265 in the mid-range, but rarely 4K60), and
+its GPU may not even scale 4K well. **Leo's target is a stable, stutter-free 1080p
+stream that plays for hours without thermal throttling** — not a 4K stream that
+buffers, drops frames, and reboots the decoder. We therefore:
+
+- probe the device's real decode capabilities at startup and cap accordingly;
+- make the browser *report itself* as a 1080p-class device to streaming sites, so
+  their adaptive-bitrate ladder picks efficient renditions (see §5.3);
+- never let the site ask for a resolution the decoder cannot deliver.
+
+---
+
+## 2. Success metrics (acceptance gates)
+
+These are hard numbers. A milestone is not done until the number is measured on the
+target TV.
+
+| Metric | Budget | How measured |
+|---|---|---|
+| APK size (release, universal) | **≤ 8 MB** | CI artifact size gate |
+| Native libraries in APK | **0** | `unzip -l *.apk \| grep lib/` is empty |
+| Cold start → interactive | **≤ 1.5 s** | `am start -W` / Macrobenchmark |
+| Idle RSS (app + WebView, home screen) | **≤ 150 MB** | `dumpsys meminfo <pkg>` |
+| RSS during 1080p playback | **≤ 400 MB** | `dumpsys meminfo` while playing |
+| Renderer process RSS | **≤ 120 MB** | `dumpsys meminfo` (renderers section) |
+| Steady CPU during playback | **≤ 20 % of one core** | `top -H -p <pid>` |
+| Video decode | **hardware only** (never SW fallback) | `dumpsys media.codec` / `SurfaceFlinger --list` |
+| Uptime during playback | **2 h, no crash, no freeze** | soak test |
+| Thermal | no sustained throttle after 60 min | `/sys/class/thermal/thermal_zone*/temp` |
+| Leak test | **no monotonic RSS growth** over 50 page loads | repeated `meminfo` sampling |
+
+Lean's own internal rule: **if a feature cannot be justified against these numbers,
+it does not ship.**
+
+---
+
+## 3. Architecture
+
+### 3.1 Component map
+
+```
+┌──────────────────────────────────────────────────────────────────────┐
+│ Leo process (single app process, no :remote, no ContentProviders)   │
+│                                                                      │
+│  ┌────────────┐   ┌──────────────┐   ┌───────────────────────────┐  │
+│  │ PortalView │   │ BrowserHost  │   │ NativePlayer (Media3)     │  │
+│  │ native UI  │──▶│ WebView host │   │  • HLS / DASH / progressive│  │
+│  │ (home,     │   │  • 1 WebView │   │  • Widevine (DrmSessionMgr)│  │
+│  │  settings, │   │  • 1 tab     │   │  • SurfaceView (overlay)  │  │
+│  │  keyboard) │   │  • EME grant │   └───────────────────────────┘  │
+│  └────────────┘   └──────┬───────┘            ▲                        │
+│                          │  manifest/m3u8     │ handoff              │
+│  ┌───────────────────────┴────────────────────┴──────────────────┐  │
+│  │ Core: CapabilityProbe · DeviceProfile · MemoryGovernor ·       │  │
+│  │       PrefStore · Diagnostics · Logger                         │  │
+│  └────────────────────────────────────────────────────────────────┘  │
+└───────────────┬──────────────────────────────────────────────────────┘
+                │ embedded provider (Chromium) — out of our APK
+      ┌─────────▼──────────┐        ┌────────────────────────┐
+      │ renderer process   │        │ GPU / compositor       │
+      │  (sandboxed)       │        │ (SurfaceFlinger)       │
+      └─────────┬──────────┘        └───────────▲────────────┘
+                │ MediaCodec decode              │ hardware overlay plane
+      ┌─────────▼─────────────────────────────────┴────────────┐
+      │ 1080p H.264/HEVC decoder ──▶ SurfaceTexture ──▶ panel    │
+      └───────────────────────────────────────────────────────────┘
+```
+
+### 3.2 Process and thread model
+
+- **One app process.** No `:remote` WebView, no separate services, no `ContentProvider`.
+  Every extra process costs a runtime and several MB of heap that never comes back.
+- **Exactly one `WebView` instance for the app's lifetime.** Navigations reuse it; there
+  is no tab strip, no background tabs, no prerender. A second WebView is the single
+  easiest way to double the memory floor.
+- **Chromium's renderer is a separate process** and is the largest RAM consumer we
+  cannot avoid. Everything else in Leo is deliberately small enough to fit around it.
+- **Threads:** UI thread only for view work; one background thread for pref/IO; the
+  Media3 player uses its own internal threads (playback, loading) — no custom
+  threading framework, no coroutine fan-out on the hot path.
+- **No `android:largeHeap`.** Requesting a bigger heap on a 2 GB device is exactly
+  the wrong move: it lets us survive at the cost of the OS killing something else.
+
+### 3.3 The three playback paths
+
+| Path | When | Engine | Notes |
+|---|---|---|---|
+| **A — Web playback** | Default for any site | Chromium media stack → MediaCodec | Full site UI, ads, account flows. Works only if the provider handles the format. |
+| **B — Native playback** | Direct media URLs (`.m3u8`, `.mpd`, `.mp4`), or when the WebView can't handle HLS, or user picks "Play natively" | Media3 + MediaCodec | Cleanest path: no page, no ads, minimal RAM, full hardware decode. DRM-capable. |
+| **C — Degraded** | No WebView provider on the device | Media3 only | Browser features (browsing, logins) unavailable; direct media URLs still play. Clear message shown. |
+
+**Why Path B is first-class.** HLS support in Chromium-on-Android has been
+provider-version and OEM dependent (the platform `MediaPlayer` HLS path, plus newer
+native HLS support), and MSE-based players need a JS player library the page must
+load. We therefore *probe* `canPlayType('application/vnd.apple.mpegurl')` at runtime
+and route HLS to the native player when the WebView is not up to the job. Doing this
+also lets us strip ads and the page's own player chrome out of the playback path.
+
+**Why we don't hand off DRM playback to the native player by default.** DRM services
+tie the license request to the client identity (user-agent, device attestation,
+Widevine security level). A native Media3 session is not the same client as the
+browser session, so some services refuse. Path B DRM therefore stays opt-in per URL
+until proven on the target device.
+
+---
+
+## 4. Rendering engine configuration
+
+### 4.1 Baseline `WebSettings` (the "stripped" config)
+
+Applied once at WebView creation, in code, with no XML inflation of defaults:
+
+```kotlin
+settings.apply {
+    javaScriptEnabled = true                 // required by every streaming site
+    domStorageEnabled = true
+    databaseEnabled = true
+    loadWithOverviewMode = true
+    useWideViewPort = true
+    setSupportZoom(false)                   // TV has no pinch
+    builtInZoomControls = false
+    displayZoomControls = false
+    mediaPlaybackRequiresUserGesture = true  // stop CPU-burning autoplay
+    javaScriptCanOpenWindowsAutomatically = false
+    setSupportMultipleWindows(false)
+    allowFileAccess = false                  // no local file reach
+    allowContentAccess = false
+    geolocationEnabled = false
+    saveFormData = false
+    cacheMode = WebSettings.LOAD_DEFAULT
+    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+    userAgentString = profile.userAgent
+}
+```
+
+`WebChromeClient` is deliberately minimal — no JavaScript alert/confirm boxes (they
+break D-pad UX; we render our own in-app dialogs), and **only**
+`RESOURCE_PROTECTED_MEDIA_ID` is granted in `onPermissionRequest` so EME/Widevine
+works. Camera, mic, geolocation and sensors are always denied.
+
+### 4.2 Optional WebView features (gated by `WebViewFeature`)
+
+| Feature | Use | Gate |
+|---|---|---|
+| `OFFSCREEN_PRE_RASTER` | Portal ↔ web transitions with no blank frame | `WebViewFeature.isFeatureSupported` |
+| `ALGORITHMIC_DARKENING` | Free dark mode without page JS | same |
+| `REQUESTED_WITH_HEADER_ORIGIN_ALLOW_LIST` | Some players check `X-Requested-With` | same |
+| `SAFE_BROWSING` | Phishing/malware protection (provider-side) | keep on by default |
+
+Every one of these is **optional at runtime**. A device with a 3-year-old WebView
+provider must get a working browser, just a slightly less polished one.
+
+### 4.3 User-Agent / site profile
+
+Streaming sites branch on the UA to pick a player and a rendition ladder. We ship
+three profiles, chosen by the Device Profile (§5.2):
+
+| Profile | UA | When |
+|---|---|---|
+| **TV-tuned** (default) | Android TV / mobile Chrome UA, `Leanback`-ish | Keeps mobile/TV layouts: lighter DOM, less JS, smaller images |
+| **Desktop** | Desktop Chrome UA | Sites that only ship a desktop player (some DRM services) — heavier page, better compatibility |
+| **Custom** | user-supplied | Escape hatch |
+
+We deliberately do **not** spoof desktop by default: desktop layouts are the heaviest
+thing we can be asked to render, and the TV-tuned profile is what keeps RAM and CPU low.
+
+### 4.4 Safe Browsing and other provider-side costs
+
+Chromium's Safe Browsing list and the provider's own caches live in the provider
+process, not ours — they cost us RAM indirectly. It stays **on by default**: a browser
+that streams from arbitrary sites without phishing protection is not shippable. We
+note the cost, measure it in M3, and only offer a "reduce RAM" opt-out that disables
+it *with a visible warning*.
+
+---
+
+## 5. The three systems that make Leo light
+
+### 5.1 Memory governor
+
+A `ComponentCallbacks2` implementation, plus lifecycle hooks:
+
+| Signal | Action |
+|---|---|
+| `onTrimMemory(TRIM_MEMORY_RUNNING_LOW)` | Clear WebView HTTP cache (`clearCache(true)` — cheap, async), drop prefetched tiles, cancel pending loads, release the diagnostics buffers |
+| `onTrimMemory(TRIM_MEMORY_RUNNING_CRITICAL)` | Also `webView.stopLoading()`, `pauseTimers()`, `CookieManager.flush()`, clear `WebStorage` for non-essential origins |
+| `onTrimMemory(TRIM_MEMORY_UI_HIDDEN)` | `webView.onPause()`, stop the player unless it is the foreground activity, release the `SurfaceView` |
+| `onTrimMemory(TRIM_MEMORY_COMPLETE)` | **Cold reset:** `destroy()` the WebView, drop the player, clear all caches. Rebuild lazily on next use |
+| `Activity.onStop()` (no player active) | Release the decoder and the `SurfaceView` so the OS reclaims ~40 MB immediately |
+| `onLowMemory()` | Same as `TRIM_MEMORY_COMPLETE` |
+
+The **cold reset** is the trick that keeps Leo alive on a starved device: it is
+cheaper and more reliable than trying to shrink a Chromium renderer, and a fresh
+WebView costs ~600 ms to come back. It is only reachable when the OS is genuinely
+out of memory, so the user rarely notices it (we restore the page from history).
+
+### 5.2 Device profile (auto-selected)
+
+`CapabilityProbe` runs once at startup and picks a profile. The user can override it.
+
+| Setting | Conservative | Balanced *(default on 2 GB)* | Turbo |
+|---|---|---|---|
+| WebGL / WebGL2 | off | off | on (if the GPU can) |
+| WebGPU | off | off | off |
+| Third-party cookies | off | off | off |
+| Safe Browsing | on | on | on |
+| Web cache | cleared aggressively | normal | normal |
+| Site data (localStorage/IndexedDB) | per-session only | persist | persist |
+| Preload of likely-next site | no | no | yes |
+| Ad/tracker block list | on | optional | optional |
+| Background network | off | off | off |
+
+Nothing in the app runs a background thread, a scheduled job, or a service. That is
+both a RAM decision and a privacy decision.
+
+### 5.3 The capability shim ("tell sites we are a 1080p TV")
+
+The single most effective lever for *"maximum Full HD with least resource usage"*.
+Streaming services choose an adaptive ladder based on what the client reports. On a
+4K panel, sites happily hand us 4K renditions that the decoder cannot sustain.
+
+At page start we inject a tiny script (≈30 lines, no framework) that overrides:
+
+| Property | Reported value | Why |
+|---|---|---|
+| `navigator.deviceMemory` | `2` | Matches reality; avoids "8 GB desktop" ladders |
+| `navigator.hardwareConcurrency` | `2` | Avoids high-concurrency tiers |
+| `screen.width` / `screen.height` | `1920` / `1080` | Makes the site serve 1080p renditions |
+| `devicePixelRatio` | `1` | Avoids 2×/3× image assets |
+| `navigator.maxTouchPoints` | `0` | Desktop/TV path, no touch UI |
+
+The injected script is **feature-detected and defensive**: every override is wrapped
+so that a site that breaks cannot break the page, and the shim is injected via
+`document.start` hooks so it lands before the page's own player script runs.
+
+**Honest limitation:** EME-based services (Netflix, Prime Video, Disney+) gate their
+maximum resolution on the *Widevine security level and device certification*, not on
+the UA or the shim. Those we cannot negotiate — we can only report the device's real
+level (L1 = full HD, L3 = usually capped at 720p) and set expectations in the UI.
+This is why the Widevine probe is a first-class feature (§6.3).
+
+---
+
+## 6. Playback design
+
+### 6.1 Web path (Path A)
+
+- The WebView renders the page; `<video>` is decoded by Chromium's media stack.
+- **Fullscreen**: `WebChromeClient.onShowCustomView` hands us the video's
+  `CustomView`; we reparent it into a dedicated fullscreen container, keep the
+  activity's `FLAG_KEEP_SCREEN_ON`, and restore on `onHideCustomView`.
+  *Known quirk:* some WebView builds fail to present video surfaces unless a
+  `SurfaceView` exists in the hierarchy — we always keep one `SurfaceView` in the
+  layout (also used by Path B) so the video layer is always composited correctly.
+- **Hardware overlay**: Chromium writes video frames into a `SurfaceTexture` that
+  SurfaceFlinger promotes to a hardware overlay plane. We never copy frames into a
+  `TextureView` in our own code.
+- **Wake lock**: `FLAG_KEEP_SCREEN_ON` while a video element reports it is playing
+  (polled cheaply via the shim, not via a busy timer).
+- **Media keys**: `KEYCODE_MEDIA_PLAY_PAUSE`, `STOP`, `NEXT`, `PREVIOUS` are
+  forwarded to the page's `<video>` element through the shim; when Path B is active
+  they drive the Media3 player instead.
+
+### 6.2 Native path (Path B)
+
+- **Media3 1.11.x**: `media3-exoplayer` + `media3-exoplayer-hls` + `media3-exoplayer-dash`.
+- **No `media3-ui`**: it drags in AppCompat/Material and a `PlayerView` we would
+  replace anyway. We use a bare `SurfaceView` and `player.setVideoSurfaceView(...)`,
+  and build TV-style controls ourselves (large focusable buttons, D-pad friendly).
+- **`SurfaceView`, not `TextureView`**: the video goes straight to a hardware
+  overlay plane; a `TextureView` would cost an extra full-screen buffer copy
+  (~8 MB at 1080p) plus CPU per frame.
+- **Decoder**: default `MediaCodecVideoRenderer` with fallback enabled, but with
+  **software fallback disabled in Turbo/Conservative profiles** — a software decode
+  of 1080p on a weak SoC will melt the device, and a clean failure is better than a
+  2 fps slideshow.
+- **Audio**: `AudioAttributes` with `USAGE_MEDIA`, `CONTENT_TYPE_MOVIE`; audio focus
+  is handled so the TV's own volume keys keep working (we never take volume over).
+- **Playback service**: a `MediaSessionService` only if we want the TV's media
+  transport UI. Optional (M4) — it costs a service process, which conflicts with
+  our "one process" rule, so it is behind a flag.
+
+### 6.3 DRM probe
+
+On first run (and on demand from the Diagnostics screen):
+
+```kotlin
+val drm = MediaDrm(MediaDrm.UUID_WIDEVINE)
+val level = drm.getPropertyString("securityLevel") ?: "?"   // "L1", "L3", ...
+val hdcp  = drm.getPropertyString("hdcpLevel")       ?: "?"
+```
+
+Interpretation we show the user:
+
+| Widevine level | What it means for streaming |
+|---|---|
+| **L1** | Hardware-protected decryption → full HD (1080p) for certified services |
+| **L3** | Software decryption → most services cap at 480p–720p |
+| **none** | No Widevine → DRM sites will not play at all; clear-mode HLS/DASH still works |
+
+This is shown **before** the user goes hunting for a "broken" site, because an L3
+device is the single most common reason a DRM site refuses to play in full HD.
+
+### 6.4 Capability probe
+
+`CapabilityProbe` collects, in one pass at startup (all cheap, no network):
+
+- WebView provider package + version (`WebView.getCurrentWebViewPackage()`)
+- Widevine level + HDCP level
+- Hardware video decoders and their max resolution/frame-rate
+  (`MediaCodecList` → `VideoCapabilities.getSupportedWidths/Heights/FrameRates`)
+- Hardware audio decoders (AAC, AC3/EAC3, Opus, Dolby Digital Plus)
+- RAM class (`ActivityManager.getMemoryClass`), low-RAM flag
+- `WebSettings.getDefaultUserAgent`, `isWebViewAvailable`
+- `canPlayType` results for HLS / DASH / MP4 via a throwaway WebView
+
+Output: a one-screen **Diagnostics** report the user can export to a text file or
+share (via `ACTION_SEND`). Field debugging on an unknown OEM TV is otherwise
+guesswork, so this ships in M0.
+
+---
+
+## 7. TV UX (the "10-foot" layer)
+
+TVs have no mouse, no keyboard, and no text caret. The UX is designed around the
+remote, not adapted from a phone.
+
+- **Launcher presence:** `LEANBACK_LAUNCHER` (TV home row) *and* `LAUNCHER` (phones),
+  with a 320×180 xhdpi banner and a dedicated 55"-legible icon.
+- **Focus model:** explicit focus order, a visible 3 dp accent ring on every focusable
+  element, and never a focus trap. A remote that can't see where it is is unusable.
+- **D-pad semantics:** `DPAD_UP/DOWN` scroll the page when no element has focus;
+  `DPAD_LEFT/RIGHT` move focus; `DPAD_CENTER` activates; `BACK` walks history and
+  exits at the root (with a "press BACK again to exit" guard).
+- **On-screen keyboard:** a **native, custom, D-pad-navigable keyboard** is part of
+  Leo. AOSP TV images often ship no TV IME, and the stock IME is heavy (and often
+  unusable with a remote). Our keyboard is a single `View` that draws a character
+  grid and writes into an off-screen `EditText` — a few KB of code, no IME dependency.
+- **Media keys:** play/pause/stop/next/previous are forwarded to the active video
+  (page `<video>` or the native player), because that's what people press on a couch.
+- **Volume keys:** never intercepted. The TV's own volume control is sacred.
+- **No text selection, no zoom, no context menu, no long-press menus.** All UI
+  affordances are visible buttons.
+- **Layout:** landscape-only, `resizeableActivity=false`, no action bar, no system
+  bars, TV-safe margins, minimum 24 dp touch/DPAD targets.
+- **Text entry in pages:** the WebView's own text fields focus the system IME when one
+  exists (better than ours for a login form); our keyboard covers the case where
+  none exists. We detect IME availability via `InputMethodManager.getEnabledInputMethodList()`.
+- **Portal (home screen): native views, not HTML.** Zero page load, instant start,
+  ~0 MB. Tiles for the user's pinned streaming sites + a "type a URL" entry point.
+  An optional custom homepage URL is supported for people who insist.
+
+---
+
+## 8. Security and privacy
+
+| Concern | Policy |
+|---|---|
+| Cleartext HTTP | Blocked by default (network security config); per-site opt-in |
+| File/content access | Disabled in WebView; no `MANAGE_EXTERNAL_STORAGE` |
+| Permissions | `INTERNET` + `ACCESS_NETWORK_STATE` only. No location, camera, mic, storage |
+| Web permissions | Only `RESOURCE_PROTECTED_MEDIA_ID` granted; everything else denied |
+| Third-party cookies | Off by default (privacy + a few MB) |
+| Safe Browsing | On by default |
+| Telemetry | **None.** Leo makes no network requests of its own. No analytics, no crash server, no fonts, no CDN |
+| History/bookmarks | Stored locally only, in a private app dir; a "clear on exit" option exists |
+| DNS | System resolver; optional DNS-over-HTTPS is *not* shipped (adds a dependency and a failure mode for little gain on a TV) |
+
+The zero-telemetry stance is a product feature, not an oversight: on a TV, a browser
+that phones home is a browser that burns RAM and bandwidth on a device that has
+neither to spare.
+
+---
+
+## 9. Build, packaging, and delivery
+
+### 9.1 Project shape
+
+```
+Leo/
+├── settings.gradle.kts
+├── build.gradle.kts
+├── gradle/libs.versions.toml        # version catalog, single source of truth
+├── gradle.properties
+├── app/
+│   ├── build.gradle.kts
+│   └── src/main/
+│       ├── AndroidManifest.xml
+│       ├── java/.../leo/
+│       │   ├── core/        # CapabilityProbe, DeviceProfile, MemoryGovernor,
+│       │   │               # PrefStore, Diagnostics, Logger
+│       │   ├── web/         # BrowserHost, WebViewFactory, SettingsPolicy, Shim
+│       │   ├── player/      # NativePlayer, DrmProbe, MediaKeyRouter
+│       │   ├── ui/          # PortalActivity, BrowserActivity, PlayerActivity,
+│       │   │               # SettingsActivity, OnScreenKeyboard, Dialogs
+│       │   └── platform/    # RemoteKeys, WakeLock, Immersive
+│       └── res/             # lean theme, no Material, no AppCompat widgets
+├── docs/
+│   ├── PLAN.md
+│   ├── DEVICE-PROBE.md
+│   └── adr/0001-html-engine.md
+└── .github/workflows/build.yml
+```
+
+- **Single Gradle module.** Multi-module is nice for hygiene but adds build time and
+  ceremony; with one module and a strict package layout we get the same discipline.
+- **Kotlin**, `minSdk 30`, `compileSdk`/`targetSdk` = latest stable at implementation.
+- **Dependencies (deliberately short):** `androidx.core:core-ktx`,
+  `androidx.activity:activity-ktx`, `androidx.webkit:webkit`,
+  `androidx.profileinstaller`, `androidx.media3:media3-exoplayer` (+hls, +dash),
+  `androidx.preference:preference-ktx` (or hand-rolled prefs — decide in M0).
+  **No AppCompat, no Material, no Compose, no DI framework, no networking library.**
+- **R8 full mode** with `shrinkResources`, plus `proguard-rules.pro` keeps for
+  Media3/Chromium reflection.
+- **Zero native code** → one universal APK, no ABI splits, no NDK, no Play App Bundle
+  complexity. (Media3's `extension-cronet` is excluded precisely because it ships
+  `.so` files.)
+- **Baseline profile** (`androidx.profileinstaller` + `baseline-prof.txt`) → ART
+  precompiles our hot paths → faster cold start on Android 11+.
+
+### 9.2 CI (GitHub Actions)
+
+- `build.yml`: on push/PR — assemble debug + release, run unit tests, run lint, and
+  **fail the build if the release APK exceeds the size budget**.
+- `release.yml`: on tag — assemble release, sign with a keystore from repository
+  secrets, publish the APK as a workflow artifact, and emit a SHA-256 checksum.
+- Unit tests must be JVM-only (no Robolectric in the critical path) so the loop stays
+  seconds-long: the settings policy, URL normalisation, profile selection, memory
+  ladder and shim generation are all pure Kotlin and fully testable.
+
+### 9.3 Signing
+
+Release keystore is **never** in the repo. It is generated locally, backed up by the
+maintainer, and injected into CI as a base64 secret. The app ships as a plain APK
+(sideload-friendly — the target TV likely has no Play Store) with a documented
+`adb install` path and a SHA-256 checksum for verification.
+
+---
+
+## 10. Testing and validation
+
+| Level | What | Notes |
+|---|---|---|
+| **Unit (JVM)** | Profile selection, URL normalisation, settings policy, shim generation, memory-ladder decisions | Pure Kotlin, no Android framework → fast, runs in CI |
+| **Instrumentation** | WebView creation on a device, `onPermissionRequest` EME grant, fullscreen video host, D-pad navigation | Runs on a TV emulator image (`android-tv`, 2 GB RAM config) and on the real TV |
+| **On-device diagnostics** | The Diagnostics screen (probe output + live RSS/CPU/thermal) | Shipped in the app — the only way to debug an unknown OEM TV remotely |
+| **Soak test** | 2 h continuous 1080p playback; 50-page navigation loop | Manual, scripted checklist; watch RSS growth and thermal state |
+| **Site matrix** | A fixed list of 12–15 streaming sites × 3 networks | Per-site notes: play quality, resolution reached, DRM yes/no, ad behaviour |
+
+The **site matrix** is the acceptance test for "a streaming browser" — a browser that
+plays YouTube but not the site the user actually watches has failed.
+
+---
+
+## 11. Roadmap
+
+Each milestone ends with a measurable gate, not a demo.
+
+### M0 — Foundation (gate: a signed debug APK that installs and reports its own capabilities)
+- Gradle scaffold, version catalog, R8 config, baseline profile stub
+- Lean theme, launcher icon + banner, `LEANBACK_LAUNCHER` entry
+- `CapabilityProbe` + Diagnostics screen (WebView provider, codecs, Widevine, RAM)
+- CI pipeline with the APK size gate
+- *Deliverable:* installable APK that prints a full capability report
+
+### M1 — Core browser (gate: the site matrix loads 12/15 sites with D-pad navigation)
+- `BrowserHost` + one reusable WebView, stripped `WebSettings`
+- Navigation (back/forward/reload/stop), URL bar, history, bookmarks
+- On-screen keyboard, remote key routing, error/loading states
+- Native portal home screen with pinned site tiles
+
+### M2 — Playback (gate: 1080p fullscreen playback for 30 min, hardware decode confirmed)
+- Fullscreen video host + `onShowCustomView` handling, keep-awake
+- EME permission grant, DRM probe surfaced in the UI
+- Native Media3 player: HLS / DASH / progressive, `SurfaceView`, custom TV controls
+- URL → native player handoff; media-key routing
+
+### M3 — Lightness (gate: RSS ≤ 400 MB during playback, cold start ≤ 1.5 s, no leak over 50 pages)
+- Memory governor + cold reset
+- Device profiles (Conservative / Balanced / Turbo), auto-selection
+- Capability shim (deviceMemory / screen size / DPR)
+- Cache and site-data management, session-only mode
+- Baseline profile generation from a Macrobenchmark run
+
+### M4 — TV polish (gate: a non-technical user can find and play a stream with the remote only)
+- Settings screen (lean, self-explanatory), search, "continue watching"
+- Subtitle handling, resume position, playback speed
+- Optional ad/tracker block list (local, embedded, no network updates)
+- Media session / system transport integration (behind a flag)
+
+### M5 — Release (gate: reproducible signed artifact + checksum + install instructions)
+- Signing pipeline, versioning, release notes
+- Privacy statement, user documentation, TV install guide
+- Site matrix re-run on the final build
+
+### M6 — Stretch (only if the budgets hold)
+- Handoff between web and native playback for DRM titles
+- Picture-in-picture (Android TV has no PiP UI — likely dropped)
+- Sync of bookmarks/history via a user-supplied endpoint (opt-in, zero default traffic)
+- A "compat" GeckoView variant for devices with no Chromium WebView (ADR 0002)
+
+---
+
+## 12. Risks
+
+| # | Risk | Impact | Likelihood | Mitigation |
+|---|---|---|---|---|
+| R1 | **No WebView provider on the TV** (AOSP images without Play Store) | Critical — no browsing at all | Medium | Probe at startup; degrade to Path C with a clear message; ship a GeckoView compat variant in M6 if needed |
+| R2 | **Old/limited WebView provider** (no MSE, no EME, no HLS) | High — many sites unplayable | Medium | Gate every feature on `WebViewFeature`; route media to the native player (Path B) |
+| R3 | **Widevine L3 or absent** | High — DRM sites capped or broken | Medium–High | Probe and display the level up front; document it; no software workaround exists |
+| R4 | **Thermal throttling** during long 1080p decode | High — quality collapse after ~30 min | Medium | Hardware decode only; 1080p (not 4K) ceiling; keep the SoC idle otherwise; soak-test with thermal logging |
+| R5 | **LMK kills the app** during playback | High — user-visible crash | Medium | Memory governor, cold reset, no background work, strict RSS budget |
+| R6 | Sites detect the browser and serve the desktop experience | Medium — RAM blowup | Medium | TV-tuned UA by default, device-memory shim, per-site "use mobile version" one-tap override |
+| R7 | Ads/scripts dominate CPU on a weak SoC | Medium — stutter | High | Optional local block list; native playback path bypasses page ads entirely |
+| R8 | Decoders can't do 1080p60 (only 1080p30) | Medium — judder on action content | Medium | Probe real capabilities; if 60 fps is unsupported, prefer 1080p30 over 720p60 |
+| R9 | No TV IME for text entry | Low–Medium | Medium | Ship our own on-screen keyboard |
+| R10 | The site matrix is dominated by one big player (e.g. a single JS app) | Medium — a single site breaks the app | Medium | Isolate failures: a page crash must not take the browser down; always offer the native player for the same URL |
+
+---
+
+## 13. Explicitly out of scope
+
+To keep the "lightest" promise honest, these are **not** in Leo (v1):
+
+Ad blocking beyond a small local list · ad/tracker *tracking* protection · password
+manager · bookmarks sync · extensions · tab switching / multi-window · download
+manager · printing · desktop-mode CSS hacks · casting/Chromecast · picture-in-picture
+· cloud account · any form of telemetry · any third-party SDK · Compose UI ·
+AppCompat/Material widgets · a bundled HTML engine.
+
+---
+
+## 14. Open questions
+
+These need answers from the device or from you (see §15 of this document and
+[`DEVICE-PROBE.md`](DEVICE-PROBE.md)):
+
+1. **Does the TV have Google Play Services / Play Store?** Decides whether a Chromium
+   WebView provider exists and can be updated. (R1, R2 — highest impact.)
+2. **Must DRM services work (Netflix, Prime Video, Disney+)?** Decides how much effort
+   goes into the native DRM path and whether L3 is acceptable.
+3. **What exactly is the SoC?** Decides the real decode ceiling (1080p30 vs 1080p60)
+   and whether 4K HEVC is even on the table.
+4. **Is 4K output wanted at all?** A 4K stream through a 1080p decoder is strictly worse
+   than a 1080p stream. We propose capping at the decoder's ceiling by default.
+5. **Do we ship the ad/tracker block list?** It measurably reduces RAM and CPU on
+   streaming sites, at the cost of a maintenance burden and the occasional breakage.
+
+---
+
+## 15. Next action
+
+1. Run the device probe on the target TV ([`DEVICE-PROBE.md`](DEVICE-PROBE.md)) and
+   paste the report back. This turns assumptions R1–R8 into facts.
+2. Answer the five open questions above.
+3. Start M0.
