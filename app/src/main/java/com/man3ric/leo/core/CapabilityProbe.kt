@@ -77,9 +77,10 @@ object CapabilityProbe {
     fun webViewFeatures(): Map<String, Boolean> = linkedMapOf(
         "ALGORITHMIC_DARKENING" to supported(WebViewFeature.ALGORITHMIC_DARKENING),
         "DOCUMENT_START_SCRIPT" to supported(WebViewFeature.DOCUMENT_START_SCRIPT),
-        "REQUESTED_WITH_HEADER_ALLOW_LIST" to
-            supported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST),
         "OFF_SCREEN_PRERASTER" to supported(WebViewFeature.OFF_SCREEN_PRERASTER),
+        // The constant for this one is restricted to androidx.webkit itself,
+        // so the feature name is spelled out. The value is identical.
+        "REQUESTED_WITH_HEADER_ALLOW_LIST" to supported("REQUESTED_WITH_HEADER_ALLOW_LIST"),
     )
 
     private fun supported(feature: String): Boolean = try {

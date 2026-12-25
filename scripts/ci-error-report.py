@@ -5,6 +5,7 @@ CI annotates a build failure with the base64 of this report, so the useful
 lines have to survive without the full job log: compiler diagnostics, then
 Gradle's own "What went wrong" block, then the tail.
 """
+import os
 import re
 import sys
 
@@ -30,11 +31,25 @@ if start is not None:
         report.append("")
     report += lines[start:start + 120]
 
-# 3. Nothing matched: the tail is all we have.
+# 3. Lint writes its findings to a separate file; fold the first errors in.
+lint_report = (
+    "app/build/intermediates/lint_intermediate_text_report/debug/"
+    "lintReportDebug/lint-results-debug.txt"
+)
+if os.path.exists(lint_report):
+    with open(lint_report, errors="replace") as handle:
+        lint_lines = handle.read().splitlines()
+    errors = [line for line in lint_lines if ": Error:" in line]
+    if errors:
+        report.append("")
+        report.append("--- lint errors ---")
+        report += errors[:40]
+
+# 4. Nothing matched: the tail is all we have.
 if not report:
     report = lines[-120:]
 
 if not report:
     report = ["(the log was empty)"]
 
-print("\n".join(report[:220]))
+print("\n".join(report[:240]))
