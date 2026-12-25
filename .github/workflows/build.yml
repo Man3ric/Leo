@@ -55,8 +55,10 @@ jobs:
       - name: Compile, unit test, lint
         run: |
           set +e
-          # Maven Central rate-limits shared CI addresses (HTTP 429), so retry.
-          for attempt in 1 2 3; do
+          # Maven Central rate-limits shared CI addresses (HTTP 429), so retry
+          # with backoff. The Google mirror in settings.gradle.kts is the
+          # primary source; the canonical host is the fallback.
+          for attempt in 1 2 3 4; do
             echo "attempt $attempt"
             ./gradlew --no-daemon --console=plain \
               :app:assembleDebug \
@@ -65,9 +67,9 @@ jobs:
               :app:lintDebug > gradle-build.log 2>&1
             status=$?
             [ $status -eq 0 ] && break
-            if grep -q "429\|Too Many Requests\|Connection reset\|timed out" gradle-build.log; then
-              echo "transient dependency failure, retrying in 30s"
-              sleep 30
+            if grep -q "429\|Too Many Requests\|Connection reset\|timed out\|Could not GET" gradle-build.log; then
+              echo "transient dependency failure, retrying in 45s"
+              sleep 45
               continue
             fi
             break
