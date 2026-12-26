@@ -49,8 +49,10 @@ Press **OK** on Leo. You get a small home screen with three buttons:
 | Button | What to check |
 |---|---|
 | **Browse** | Opens the browser with a grid of site tiles. Move with the D-pad, press **OK** on a tile. This proves the WebView works on your TV. |
-| **Diagnostics** | Prints what Leo found out about the TV. **Photograph this screen** — that is the most valuable thing you can send me. |
+| **My sites** | The tiles on the start page. **Add** your own sites here (name + address) and **Remove** the ones you do not want. Nothing you add leaves the TV. |
+| **History** | Pages you have visited. Select one to reopen it. |
 | **Settings** | Choose a performance profile (Auto / Conservative / Balanced / Turbo) and toggle ad blocking. |
+| **Diagnostics** | Prints what Leo found out about the TV. **Photograph this screen** — that is the most valuable thing you can send me. |
 
 While you are in the browser:
 
@@ -80,8 +82,8 @@ Scroll down if you want the rest — a photo of the whole report is even better,
 
 1. **A photo of the Diagnostics SUMMARY** (and the TV's model name if you can see it:
    Settings → About, or the sticker on the back of the set).
-2. **The streaming sites you actually watch** — the list on the start page is a
-   placeholder. Tell me your real watch list and I will make it the default.
+2. **Your watch list is no longer needed** — add your sites under *My sites* on the
+   TV itself and send me a photo of that screen if you want them to be the defaults.
 3. **What worked and what did not:**
    - Did the start page render? Were the tiles visible?
    - Did a site load? Was it the desktop or mobile layout?
