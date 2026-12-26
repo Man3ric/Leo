@@ -61,7 +61,15 @@ class SiteStoreTest {
 
     @Test
     fun `corrupt storage falls back to the defaults`() {
-        stored = "{not json at all"
+        stored = "this is not a site line"
         assertEquals(SiteStore.defaultSites().size, store().sites().size)
+    }
+
+    @Test
+    fun `names with odd characters survive the round trip`() {
+        val store = store()
+        store.add("Bob's | Channel", "https://example.com/watch?v=1")
+        val entry = store.sites().first { it.url == "https://example.com/watch?v=1" }
+        assertEquals("Bob's | Channel", entry.name)
     }
 }

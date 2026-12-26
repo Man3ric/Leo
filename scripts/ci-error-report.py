@@ -45,6 +45,21 @@ if os.path.exists(lint_report):
         report.append("--- lint errors ---")
         report += errors[:40]
 
+# 4. Failing unit tests: pull the failures out of the JUnit XML.
+import glob
+import xml.etree.ElementTree as ET
+
+for xml_path in glob.glob("app/build/test-results/**/*.xml", recursive=True):
+    try:
+        root = ET.parse(xml_path).getroot()
+    except Exception:
+        continue
+    for case in root.iter("testcase"):
+        for failure in list(case.findall("failure")) + list(case.findall("error")):
+            report.append("")
+            report.append(f"--- test failed: {case.get('name')} ---")
+            report.append((failure.text or failure.get("message") or "")[:1500])
+
 # 4. Nothing matched: the tail is all we have.
 if not report:
     report = lines[-120:]

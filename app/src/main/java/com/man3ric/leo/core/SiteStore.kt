@@ -1,16 +1,19 @@
 package com.man3ric.leo.core
 
-import org.json.JSONArray
-import org.json.JSONObject
+import java.net.URLDecoder
+import java.net.URLEncoder
 
 /**
  * The user's list of sites.
  *
- * Stored as a small JSON array in shared preferences — no database, no
- * dependency, a few hundred bytes for a hundred sites.
+ * Stored as one line per site (`name|url`) in shared preferences — no
+ * database, no JSON library, a few hundred bytes for a hundred sites.
  *
- * Storage is injected rather than reached for, so the logic stays testable
- * on a plain JVM.
+ * JSON was the obvious choice and the wrong one: `org.json` is part of the
+ * Android framework, so it throws in local JVM tests. A line format keeps
+ * this class testable on a plain JVM, which is where its logic lives.
+ *
+ * Storage is injected rather than reached for, for the same reason.
  */
 class SiteStore(
     private val read: () -> String,
@@ -24,32 +27,27 @@ class SiteStore(
 
     fun sites(): List<SiteEntry> {
         val raw = read()
-        if (raw.isNullOrBlank()) return defaultSites()
-        return try {
-            val array = JSONArray(raw)
-            val result = mutableListOf<SiteEntry>()
-            for (index in 0 until array.length()) {
-                val item = array.optJSONObject(index) ?: continue
-                val name = item.optString("name").trim()
-                val url = item.optString("url").trim()
-                if (name.isNotEmpty() && url.isNotEmpty()) result += SiteEntry(name, url)
-            }
-            if (result.isEmpty()) defaultSites() else result
-        } catch (t: Throwable) {
-            defaultSites()
+        if (raw.isBlank()) return defaultSites()
+
+        val parsed = raw.split('\n').mapNotNull { line ->
+            val trimmed = line.trim()
+            if (trimmed.isEmpty()) return@mapNotNull null
+            val separator = trimmed.indexOf('|')
+            if (separator <= 0) return@mapNotNull null
+            val name = decode(trimmed.substring(0, separator))
+            val url = trimmed.substring(separator + 1).trim()
+            if (name.isEmpty() || url.isEmpty()) null else SiteEntry(name, url)
         }
+
+        return parsed.ifEmpty { defaultSites() }
     }
 
     fun setSites(entries: List<SiteEntry>) {
-        val array = JSONArray()
-        entries.forEach { entry ->
-            array.put(
-                JSONObject()
-                    .put("name", entry.name)
-                    .put("url", entry.url),
-            )
-        }
-        write(array.toString())
+        write(
+            entries.joinToString("\n") { entry ->
+                "${encode(entry.name)}|${entry.url.trim()}"
+            },
+        )
     }
 
     fun add(name: String, url: String) {
@@ -76,6 +74,14 @@ class SiteStore(
 
     fun reset() {
         write("")
+    }
+
+    private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8")
+
+    private fun decode(value: String): String = try {
+        URLDecoder.decode(value, "UTF-8")
+    } catch (t: Throwable) {
+        value
     }
 
     companion object {
