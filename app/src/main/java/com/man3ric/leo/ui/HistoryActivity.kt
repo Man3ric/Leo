@@ -10,8 +10,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import com.man3ric.leo.R
-import com.man3ric.leo.core.LeoApplication
 import com.man3ric.leo.core.PrefStore
+import com.man3ric.leo.core.leoPrefs
 
 /**
  * Recently visited pages.
@@ -27,7 +27,7 @@ class HistoryActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_history)
 
-        prefs = (application as LeoApplication).prefs
+        prefs = leoPrefs()
         container = findViewById(R.id.list_container)
 
         findViewById<Button>(R.id.button_clear_history).setOnClickListener {

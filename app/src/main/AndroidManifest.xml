@@ -20,6 +20,7 @@
         android:required="false" />
 
     <application
+        android:name=".core.LeoApplication"
         android:allowBackup="false"
         android:banner="@drawable/tv_banner"
         android:icon="@mipmap/ic_launcher"
@@ -64,6 +65,18 @@
             android:name=".ui.HistoryActivity"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|density"
             android:exported="false" />
+
+        <activity
+            android:name=".ui.SettingsActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|density"
+            android:exported="false" />
+
+        <!-- Shows an error instead of the app dying silently. -->
+        <activity
+            android:name=".ui.CrashActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|density"
+            android:exported="false"
+            android:process=":crash" />
 
     </application>
 

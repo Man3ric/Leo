@@ -32,9 +32,18 @@
     <string name="browser_stop">Stop</string>
     <string name="browser_home">Home</string>
     <string name="browser_load_error">Could not load that page</string>
-    <string name="browser_no_webview">No WebView provider is installed on this device.</string>
+    <string name="browser_no_webview">This device has no web browser engine. Leo needs one to work.</string>
 
     <string name="diagnostics_title">Diagnostics</string>
+    <string name="diagnostics_last_failure">Last failure</string>
+    <string name="diagnostics_no_failure">No failures recorded.</string>
+    <string name="diagnostics_failed">The probe could not finish.</string>
+
+    <string name="crash_title">Something went wrong</string>
+    <string name="crash_hint">Leo hit a problem. This is the technical detail — copy it and send it back.</string>
+    <string name="crash_copy">Copy</string>
+    <string name="crash_close">Close</string>
+    <string name="crash_unknown">No details were recorded.</string>
     <string name="diagnostics_hint">Take a photo of this screen — it is what we need to tune Leo for your TV.</string>
     <string name="diagnostics_running">Probing device…</string>
     <string name="diagnostics_refresh">Re-run probe</string>

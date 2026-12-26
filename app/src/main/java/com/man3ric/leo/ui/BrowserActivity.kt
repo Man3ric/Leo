@@ -14,11 +14,13 @@ import androidx.activity.addCallback
 import com.man3ric.leo.R
 import com.man3ric.leo.core.CapabilityProbe
 import com.man3ric.leo.core.CapabilityReport
-import com.man3ric.leo.core.LeoApplication
+import com.man3ric.leo.core.DeviceProfile
 import com.man3ric.leo.core.PrefStore
 import com.man3ric.leo.core.ProfileSelector
 import com.man3ric.leo.core.SiteStore
 import com.man3ric.leo.core.UrlNormalizer
+import com.man3ric.leo.core.leoApplication
+import com.man3ric.leo.core.leoPrefs
 import com.man3ric.leo.web.BrowserHost
 import com.man3ric.leo.web.SettingsPolicy
 import com.man3ric.leo.web.Shim
@@ -41,8 +43,8 @@ class BrowserActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_browser)
 
-        val app = application as LeoApplication
-        prefs = app.prefs
+        val app = leoApplication()
+        prefs = leoPrefs()
 
         urlField = findViewById(R.id.edit_url)
         progressBar = findViewById(R.id.progress)
@@ -50,8 +52,8 @@ class BrowserActivity : ComponentActivity() {
         webContainer = findViewById(R.id.web_container)
         fullscreenHost = findViewById(R.id.fullscreen_host)
 
-        val report = app.capabilityReport
-        val profile = prefs.profileOverride ?: app.profile
+        val report = app?.capabilityReport
+        val profile = prefs.profileOverride ?: app?.profile ?: DeviceProfile.BALANCED
         val plan = SettingsPolicy.plan(
             profile = profile,
             providerVersion = CapabilityProbe.webViewVersion(),
@@ -59,13 +61,25 @@ class BrowserActivity : ComponentActivity() {
         )
 
         host = BrowserHost(this, prefs, listener)
-        host.create(
+        val created = host.create(
             settingsPlan = plan,
             capabilityShim = buildShim(report?.totalRamBytes ?: 0L, report?.panelWidthPx ?: 0, report?.panelHeightPx ?: 0),
             host = fullscreenHost,
         )
+        if (!created) {
+            // No WebView provider on this device. Say so plainly instead of
+            // leaving the user staring at a blank screen.
+            errorText.visibility = View.VISIBLE
+            errorText.text = getString(R.string.browser_no_webview)
+            progressBar.visibility = View.GONE
+            app?.prefs?.recordFailure(
+                "could not create the WebView: " +
+                    (host.creationError?.javaClass?.name ?: "unknown reason"),
+            )
+            return
+        }
         host.attach(webContainer)
-        app.registerHost(host)
+        app?.registerHost(host)
 
         wireToolbar()
         wireBack()
@@ -159,7 +173,7 @@ class BrowserActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        (application as LeoApplication).unregisterHost(host)
+        leoApplication()?.unregisterHost(host)
         host.release()
         super.onDestroy()
     }

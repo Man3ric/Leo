@@ -33,7 +33,7 @@ class SitesActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_sites)
 
-        val prefs = (application as LeoApplication).prefs
+        val prefs = leoPrefs()
         store = SiteStore(prefs)
         container = findViewById(R.id.list_container)
 

@@ -5,7 +5,9 @@ import android.widget.Button
 import androidx.activity.ComponentActivity
 import com.man3ric.leo.R
 import com.man3ric.leo.core.DeviceProfile
-import com.man3ric.leo.core.LeoApplication
+import com.man3ric.leo.core.PrefStore
+import com.man3ric.leo.core.leoApplication
+import com.man3ric.leo.core.leoPrefs
 
 /**
  * Settings, kept to what a couch remote can operate: a few big buttons and
@@ -13,13 +15,14 @@ import com.man3ric.leo.core.LeoApplication
  */
 class SettingsActivity : ComponentActivity() {
 
-    private lateinit var app: LeoApplication
+    private lateinit var prefs: PrefStore
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_settings)
 
-        app = application as LeoApplication
+        prefs = leoPrefs()
+        val app = leoApplication()
 
         val autoButton = findViewById<Button>(R.id.button_profile_auto)
         val conservativeButton = findViewById<Button>(R.id.button_profile_conservative)
@@ -30,8 +33,8 @@ class SettingsActivity : ComponentActivity() {
         findViewById<Button>(R.id.button_settings_close).setOnClickListener { finish() }
 
         fun render() {
-            val selected = app.prefs.profileOverride
-            val effective = selected ?: app.profile
+            val selected = prefs.profileOverride
+            val effective = selected ?: app?.profile ?: DeviceProfile.BALANCED
             autoButton.text = getString(
                 R.string.settings_profile_auto,
                 effective.label,
@@ -40,29 +43,29 @@ class SettingsActivity : ComponentActivity() {
             balancedButton.isActivated = selected == DeviceProfile.BALANCED
             turboButton.isActivated = selected == DeviceProfile.TURBO
             blockingButton.text = getString(
-                if (app.prefs.blockAds) R.string.settings_block_ads_on
+                if (prefs.blockAds) R.string.settings_block_ads_on
                 else R.string.settings_block_ads_off,
             )
         }
 
         autoButton.setOnClickListener {
-            app.prefs.profileOverride = null
+            prefs.profileOverride = null
             render()
         }
         conservativeButton.setOnClickListener {
-            app.prefs.profileOverride = DeviceProfile.CONSERVATIVE
+            prefs.profileOverride = DeviceProfile.CONSERVATIVE
             render()
         }
         balancedButton.setOnClickListener {
-            app.prefs.profileOverride = DeviceProfile.BALANCED
+            prefs.profileOverride = DeviceProfile.BALANCED
             render()
         }
         turboButton.setOnClickListener {
-            app.prefs.profileOverride = DeviceProfile.TURBO
+            prefs.profileOverride = DeviceProfile.TURBO
             render()
         }
         blockingButton.setOnClickListener {
-            app.prefs.blockAds = !app.prefs.blockAds
+            prefs.blockAds = !prefs.blockAds
             render()
         }
 

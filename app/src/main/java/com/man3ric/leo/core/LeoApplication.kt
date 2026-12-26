@@ -3,7 +3,12 @@ package com.man3ric.leo.core
 import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
-import android.os.Build
+import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
+import android.util.Log
+import com.man3ric.leo.ui.CrashActivity
 import java.lang.ref.WeakReference
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -11,11 +16,14 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * Leo's application object.
  *
- * Two jobs:
+ * Three jobs:
  *
  * 1. Probe the device once, off the main thread, and remember what we found.
  * 2. Own the memory governor. This is the part that keeps a 2 GB TV from
  *    killing the app mid-film.
+ * 3. Make sure a crash is *visible*. An app that dies silently on an unknown
+ *    TV is an app nobody can debug, so an uncaught exception becomes a screen
+ *    with the stack trace on it.
  */
 class LeoApplication : Application() {
 
@@ -42,6 +50,9 @@ class LeoApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // First thing, before anything else can fail: from here on, a crash
+        // leaves a readable trace instead of a dead app.
+        installCrashHandler()
         prefs = PrefStore(this)
         probeAsync()
     }
@@ -67,7 +78,9 @@ class LeoApplication : Application() {
                     ),
                 )
             } catch (t: Throwable) {
-                // A failed probe must never stop the app from starting.
+                // A failed probe must never stop the app from starting, but we
+                // do want the reason on the Diagnostics screen.
+                recordFailure("device probe failed", t)
             } finally {
                 probing.set(false)
             }
@@ -150,8 +163,92 @@ class LeoApplication : Application() {
     private fun trimCaches(aggressive: Boolean) {
         activeHost?.get()?.trimCaches(aggressive)
     }
+
+    // ---------------------------------------------------------------------
+    // Crash handling
+    // ---------------------------------------------------------------------
+
+    /**
+     * Turns a crash into something the user can show us.
+     *
+     * The stack trace is written where the Diagnostics screen can find it, and
+     * a screen shows it instead of the app vanishing. Background-thread
+     * failures are recorded but do not kill the process: one bad background
+     * task must never take the browser down with it.
+     */
+    private fun installCrashHandler() {
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            try {
+                recordFailure("uncaught exception on ${thread.name}", error)
+            } catch (t: Throwable) {
+                // Never let the handler itself throw.
+            }
+
+            if (thread === Looper.getMainLooper().thread) {
+                showCrash(error)
+                // Give the crash screen a moment to be read, then leave cleanly.
+                Handler(Looper.getMainLooper()).postDelayed({
+                    Process.killProcess(Process.myPid())
+                }, 8000)
+            }
+            // A background thread failing is not fatal: swallow it.
+        }
+    }
+
+    private fun showCrash(error: Throwable) {
+        try {
+            val intent = Intent(this, CrashActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(CrashActivity.EXTRA_ERROR, describe(error))
+            startActivity(intent)
+        } catch (t: Throwable) {
+            // Nothing more we can do.
+        }
+    }
+
+    private fun recordFailure(what: String, error: Throwable) {
+        val text = "$what: ${describe(error)}"
+        // Keep the standard Android crash log as well: some bugs are only
+        // visible in the system's own report.
+        try {
+            Log.e(TAG, text, error)
+        } catch (t: Throwable) {
+            // Ignore.
+        }
+        try {
+            if (::prefs.isInitialized) {
+                prefs.recordFailure(text)
+            }
+        } catch (t: Throwable) {
+            // Ignore.
+        }
+    }
+
+    /** A compact, readable stack trace. */
+    fun describe(error: Throwable): String {
+        val builder = StringBuilder()
+        builder.append(error.javaClass.name)
+        error.message?.let { builder.append(": ").append(it) }
+        builder.append('\n')
+        error.stackTrace.take(40).forEach { frame ->
+            builder.append("    at ").append(frame).append('\n')
+        }
+        var cause = error.cause
+        var depth = 0
+        while (cause != null && depth < 4) {
+            builder.append("Caused by: ").append(cause.javaClass.name)
+            cause.message?.let { builder.append(": ").append(it) }
+            builder.append('\n')
+            cause.stackTrace.take(12).forEach { frame ->
+                builder.append("    at ").append(frame).append('\n')
+            }
+            cause = cause.cause
+            depth++
+        }
+        return builder.toString()
+    }
 }
 
-/** The Leo application, from any context. */
-val Context.leoApp: LeoApplication
-    get() = applicationContext as LeoApplication
+/** The Leo application, from any context. Null when the app is not ours. */
+val Context.leoApp: LeoApplication?
+    get() = applicationContext as? LeoApplication

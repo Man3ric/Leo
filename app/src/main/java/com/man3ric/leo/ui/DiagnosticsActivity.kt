@@ -1,15 +1,20 @@
 package com.man3ric.leo.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.widget.Button
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import com.man3ric.leo.R
 import com.man3ric.leo.core.CapabilityProbe
 import com.man3ric.leo.core.Diagnostics
+import com.man3ric.leo.core.leoPrefs
 import com.man3ric.leo.web.MediaTypeProbe
 import java.util.concurrent.Executors
 
@@ -35,6 +40,7 @@ class DiagnosticsActivity : ComponentActivity() {
 
         findViewById<Button>(R.id.button_refresh).setOnClickListener { runProbe() }
         findViewById<Button>(R.id.button_share).setOnClickListener { shareReport() }
+        findViewById<Button>(R.id.button_copy).setOnClickListener { copyReport() }
         findViewById<Button>(R.id.button_close).setOnClickListener { finish() }
 
         runProbe()
@@ -44,17 +50,46 @@ class DiagnosticsActivity : ComponentActivity() {
         reportText.text = getString(R.string.diagnostics_running)
         val activity = this
         executor.execute {
-            val report = CapabilityProbe.probe(activity)
+            val report = try {
+                CapabilityProbe.probe(activity)
+            } catch (t: Throwable) {
+                main.post {
+                    reportText.text = withFailure(
+                        getString(R.string.diagnostics_failed) + "\n" + t.javaClass.name +
+                            (t.message?.let { ": $it" } ?: ""),
+                    )
+                }
+                return@execute
+            }
             main.post {
-                reportText.text = Diagnostics.format(report)
+                reportText.text = withFailure(Diagnostics.format(report))
                 // The media type probe needs a live WebView, so it runs here.
                 MediaTypeProbe.probe(activity) { support ->
                     main.post {
-                        reportText.text = Diagnostics.format(report.copy(mediaTypeSupport = support))
+                        reportText.text = withFailure(
+                            Diagnostics.format(report.copy(mediaTypeSupport = support)),
+                        )
                     }
                 }
             }
         }
+    }
+
+    /**
+     * Puts the last crash, if there was one, at the top of the report.
+     *
+     * This is the screen the user is told to photograph, so the one thing we
+     * most want to see has to be on it.
+     */
+    private fun withFailure(report: String): String {
+        val failure = try {
+            leoPrefs().lastFailure()
+        } catch (t: Throwable) {
+            null
+        }
+        if (failure.isNullOrBlank()) return report
+        return getString(R.string.diagnostics_last_failure) + "\n" +
+            failure + "\n\n" + report
     }
 
     private fun shareReport() {
@@ -65,6 +100,18 @@ class DiagnosticsActivity : ComponentActivity() {
             putExtra(Intent.EXTRA_TEXT, text)
         }
         startActivity(Intent.createChooser(send, getString(R.string.diagnostics_share)))
+    }
+
+    private fun copyReport() {
+        try {
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(
+                ClipData.newPlainText("Leo report", reportText.text?.toString().orEmpty()),
+            )
+            Toast.makeText(this, R.string.diagnostics_copied, Toast.LENGTH_SHORT).show()
+        } catch (t: Throwable) {
+            // The report is on screen anyway.
+        }
     }
 
     override fun onDestroy() {

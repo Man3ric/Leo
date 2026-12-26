@@ -64,23 +64,45 @@ class BrowserHost(
     private var fullscreenHost: ViewGroup? = null
     private var released = false
 
-    /** Creates and configures the WebView. Call once per Activity. */
+    /** Why the WebView could not be created, if it could not. */
+    var creationError: Throwable? = null
+        private set
+
+    /**
+     * Creates and configures the WebView. Call once per Activity.
+     *
+     * @return false when the device has no WebView provider at all. That is a
+     *   real possibility on an AOSP TV without Play Store, and it must be a
+     *   message, not a crash.
+     */
     @SuppressLint("SetJavaScriptEnabled")
-    fun create(settingsPlan: WebSettingsPlan, capabilityShim: String?, host: ViewGroup?) {
+    fun create(settingsPlan: WebSettingsPlan, capabilityShim: String?, host: ViewGroup?): Boolean {
         plan = settingsPlan
         shimScript = capabilityShim
         fullscreenHost = host
         released = false
 
-        val web = WebView(activity)
+        val web = try {
+            WebView(activity)
+        } catch (t: Throwable) {
+            creationError = t
+            return false
+        }
         webView = web
-        applySettings(web, settingsPlan)
+        creationError = null
+
+        try {
+            applySettings(web, settingsPlan)
+        } catch (t: Throwable) {
+            // A provider that rejects a setting is not worth crashing over.
+        }
 
         web.webViewClient = LeoWebViewClient()
         web.webChromeClient = LeoWebChromeClient()
 
         val debuggable = (activity.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         WebView.setWebContentsDebuggingEnabled(debuggable)
+        return true
     }
 
     /** Attaches the WebView to the view hierarchy. */
@@ -396,10 +418,13 @@ class BrowserHost(
             if (view != null && host != null) host.removeView(view)
             host?.visibility = View.GONE
             customView = null
-            customCallback = null
             activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             listener.onFullscreenChanged(false)
-            customCallback?.onCustomViewHidden()
+            // Tell the page last, and only once: several players keep the
+            // video paused forever if onCustomViewHidden() never arrives.
+            val callback = customCallback
+            customCallback = null
+            callback?.onCustomViewHidden()
         }
     }
 

@@ -46,7 +46,14 @@ object MediaTypeProbe {
      * ("probably", "maybe", "no"), on the main thread.
      */
     fun probe(activity: Activity, callback: (Map<String, String>) -> Unit) {
-        val web = WebView(activity)
+        // A device with no WebView provider at all is a real possibility on
+        // an AOSP TV. Report that, do not crash the diagnostics screen.
+        val web = try {
+            WebView(activity)
+        } catch (t: Throwable) {
+            callback(mapOf("error" to "no WebView provider on this device"))
+            return
+        }
         web.settings.javaScriptEnabled = true
         web.evaluateJavascript(SCRIPT) { value ->
             val result = mutableMapOf<String, String>()

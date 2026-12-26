@@ -60,6 +60,22 @@ class PrefStore(context: Context) {
         prefs.edit().putString(KEY_SITES, json).apply()
     }
 
+    /**
+     * The last failure Leo hit, if any.
+     *
+     * A browser on an unknown TV needs a memory: the Diagnostics screen shows
+     * this so a crash can be reported instead of guessed at.
+     */
+    fun recordFailure(text: String) {
+        prefs.edit().putString(KEY_LAST_FAILURE, text.take(8000)).apply()
+    }
+
+    fun lastFailure(): String? = prefs.getString(KEY_LAST_FAILURE, null)?.takeIf { it.isNotBlank() }
+
+    fun clearFailure() {
+        prefs.edit().remove(KEY_LAST_FAILURE).apply()
+    }
+
     private companion object {
         const val KEY_PROFILE = "profile"
         const val KEY_BLOCK_ADS = "block_ads"
@@ -67,6 +83,7 @@ class PrefStore(context: Context) {
         const val KEY_PERSIST_SITE_DATA = "persist_site_data"
         const val KEY_HISTORY = "history"
         const val KEY_SITES = "sites"
+        const val KEY_LAST_FAILURE = "last_failure"
         const val MAX_HISTORY = 50
     }
 }
