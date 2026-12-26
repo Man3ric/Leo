@@ -11,7 +11,7 @@ and your phone (to download the file and, optionally, to photograph the screen).
 
 > **https://github.com/Man3ric/Leo/releases/tag/dev-latest**
 
-Tap **leo-dev.apk** (about 2.9 MB). The page also has a `leo-dev.apk.sha256`
+Tap **leo-dev.apk** (about 3 MB). The page also has a `leo-dev.apk.sha256`
 checksum, for the curious.
 
 The build is signed with Leo's preview key, so it installs normally and updates in

@@ -74,7 +74,7 @@ target TV.
 
 | Metric | Budget | How measured |
 |---|---|---|
-| APK size (release, universal) | **≤ 8 MB** *(M0: 2.91 MB)* | CI artifact size gate |
+| APK size (release, universal) | **≤ 8 MB** *(current: 2.97 MB)* | CI artifact size gate |
 | Native libraries in APK | **0** | `unzip -l *.apk \| grep lib/` is empty |
 | Cold start → interactive | **≤ 1.5 s** | `am start -W` / Macrobenchmark |
 | Idle RSS (app + WebView, home screen) | **≤ 150 MB** | `dumpsys meminfo <pkg>` |
@@ -87,7 +87,7 @@ target TV.
 | Leak test | **no monotonic RSS growth** over 50 page loads | repeated `meminfo` sampling |
 
 Only the first row can be measured without the device — and it is the row that
-proves the architecture: **2.91 MB** for a browser, because the HTML engine is
+proves the architecture: **under 3 MB** for a browser, because the HTML engine is
 the operating system's problem, not ours. The rest are waiting on the TV.
 
 Lean's own internal rule: **if a feature cannot be justified against these numbers,
@@ -533,7 +533,7 @@ Each milestone ends with a measurable gate, not a demo.
 - *Deliverable:* installable APK that prints a full capability report
 
 **Outcome (2026-12-25):** the project builds green in CI, the release APK is inside
-the 8 MB budget with room to spare (2.91 MB), and the JVM unit tests pass (33). Every
+the 8 MB budget with room to spare (2.97 MB), and the JVM unit tests pass (52). Every
 push publishes a **signed preview build** at
 <https://github.com/Man3ric/Leo/releases/tag/dev-latest>, so the app can be installed
 on the TV and updated in place without any release key handling. The M0 gate is
