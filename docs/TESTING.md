@@ -54,6 +54,11 @@ Press **OK** on Leo. You get a small home screen with three buttons:
 | **Settings** | Choose a performance profile (Auto / Conservative / Balanced / Turbo) and toggle ad blocking. |
 | **Diagnostics** | Prints what Leo found out about the TV. **Photograph this screen** — that is the most valuable thing you can send me. |
 
+Every one of those five buttons must open a screen. If any of them closes the app
+or flashes and returns to the TV home screen, that is a crash — jump to
+[section 5](#5-if-something-goes-wrong-on-the-tv), which now has a way to show me
+exactly what went wrong.
+
 While you are in the browser:
 
 - The bottom bar has **Back**, **Forward**, **Reload**, a URL field and **Go**.
@@ -102,12 +107,15 @@ verified on your hardware first:
 
 | Not yet | Planned for |
 |---|---|
-| A proper home page with your favourite sites | M1 |
-| An on-screen keyboard of our own (the TV's own keyboard is used today) | M1 |
-| History and bookmarks screens | M1 |
+| Explicit **Home** and **Search** buttons in the browser | M1 |
+| A **bookmarks** screen | M1 |
+| **Downloads** | M1 |
 | Fullscreen video polish, subtitles, resume position | M2 |
 | The native player for direct `.m3u8` / `.mpd` links | M2 |
-| Bookmarks, "continue watching", the real portal | M4 |
+| "Continue watching" and the real portal | M4 |
+
+An on-screen keyboard of our own is **not** planned — the TV already has one that
+works with the remote, and Leo uses it.
 
 If something is broken, that is exactly what this build is for — finding it now is
 much cheaper than finding it after all of the above exists.
@@ -125,3 +133,18 @@ much cheaper than finding it after all of the above exists.
   signature may still be present. Uninstall it first, then install again.
 - **Nothing happens on the remote:** some TV remotes need the app to be launched from
   the app row first; after that, D-pad and OK work everywhere in Leo.
+
+### If Leo shows a red "Something went wrong" screen
+
+This build does not disappear silently any more. If something fails, Leo shows the
+technical detail on screen instead of closing:
+
+1. Press **Copy** to put the details on the clipboard.
+2. Press **Close** to leave the screen.
+3. Open **Diagnostics** — the same details are printed at the very top, under
+   "Last failure".
+4. **Photograph that screen** and send it to me. That is all I need to fix it.
+
+If the crash screen does not appear but the app still closes itself, open
+**Diagnostics** and photograph it anyway — anything recorded before the crash is
+printed there too.

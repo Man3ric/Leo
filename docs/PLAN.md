@@ -107,8 +107,8 @@ it does not ship.**
 │  │ PortalView │   │ BrowserHost  │   │ NativePlayer (Media3)     │  │
 │  │ native UI  │──▶│ WebView host │   │  • HLS / DASH / progressive│  │
 │  │ (home,     │   │  • 1 WebView │   │  • Widevine (DrmSessionMgr)│  │
-│  │  settings, │   │  • 1 tab     │   │  • SurfaceView (overlay)  │  │
-│  │  keyboard) │   │  • EME grant │   └───────────────────────────┘  │
+│  │  settings) │   │  • 1 tab     │   │  • SurfaceView (overlay)  │  │
+│  │             │   │  • EME grant │   └───────────────────────────┘  │
 │  └────────────┘   └──────┬───────┘            ▲                        │
 │                          │  manifest/m3u8     │ handoff              │
 │  ┌───────────────────────┴────────────────────┴──────────────────┐  │
@@ -400,10 +400,11 @@ remote, not adapted from a phone.
 - **D-pad semantics:** `DPAD_UP/DOWN` scroll the page when no element has focus;
   `DPAD_LEFT/RIGHT` move focus; `DPAD_CENTER` activates; `BACK` walks history and
   exits at the root (with a "press BACK again to exit" guard).
-- **On-screen keyboard:** a **native, custom, D-pad-navigable keyboard** is part of
-  Leo. AOSP TV images often ship no TV IME, and the stock IME is heavy (and often
-  unusable with a remote). Our keyboard is a single `View` that draws a character
-  grid and writes into an off-screen `EditText` — a few KB of code, no IME dependency.
+- **On-screen keyboard:** the TV already ships one, and it works with the remote, so
+  **we do not build a keyboard**. Leo's URL field focuses the system IME and gets out
+  of the way. This was originally planned as a custom D-pad-navigable `View`; the
+  target device answered the question and the work was dropped — a second input
+  method would have cost APK bytes and screen space for nothing.
 - **Media keys:** play/pause/stop/next/previous are forwarded to the active video
   (page `<video>` or the native player), because that's what people press on a couch.
 - **Volume keys:** never intercepted. The TV's own volume control is sacred.
@@ -411,9 +412,9 @@ remote, not adapted from a phone.
   affordances are visible buttons.
 - **Layout:** landscape-only, `resizeableActivity=false`, no action bar, no system
   bars, TV-safe margins, minimum 24 dp touch/DPAD targets.
-- **Text entry in pages:** the WebView's own text fields focus the system IME when one
-  exists (better than ours for a login form); our keyboard covers the case where
-  none exists. We detect IME availability via `InputMethodManager.getEnabledInputMethodList()`.
+- **Text entry in pages:** the WebView's own text fields focus the system IME, which
+  the target TV provides. If a device has no IME at all, the URL bar still accepts
+  text typed on a physical keyboard or a connected handset.
 - **Portal (home screen): native views, not HTML.** Zero page load, instant start,
   ~0 MB. Tiles for the user's pinned streaming sites + a "type a URL" entry point.
   An optional custom homepage URL is supported for people who insist.
@@ -539,6 +540,28 @@ on the TV and updated in place without any release key handling. The M0 gate is
 *half* met: the APK exists and the probe is implemented, but "installs and reports its
 own capabilities" can only be confirmed on the actual TV — that is the next step.
 
+**The crash that taught us the most (2026-12-26).** The preview build installed and
+opened on the TV and on the phone, and then *every* option in the portal died
+instantly. The cause was a single missing manifest attribute: `<application>` never
+named Leo's own `LeoApplication`, so Android supplied the default `Application` and
+four screens that read app state through `application as LeoApplication` threw
+`ClassCastException` on every entry. A second, independent omission — `SettingsActivity`
+was never declared — would have thrown `ActivityNotFoundException` from the Settings
+button.
+
+Three lessons are now encoded in the build rather than in a comment:
+
+1. **No screen depends on the Application subclass.** Screens read preferences
+   through `leoPrefs()` and the application through `leoApplication()` (a safe cast),
+   so a screen cannot crash because of how the app object was set up.
+2. **A crash must be visible.** An uncaught exception now opens a crash screen in its
+   own process showing the stack trace, and the last failure is printed at the top of
+   Diagnostics. On an unknown TV, a silent death is undiagnosable.
+3. **The manifest is tested.** `ManifestTest` asserts that the application class is
+   declared, that every activity in the `ui` package is registered, that no screen
+   casts the application unsafely, and that the API floor and size budgets have not
+   drifted. The two bugs above are exactly the class of bug it exists to catch.
+
 **What the build taught us** (worth keeping, these are the facts the plan assumed):
 
 | Assumption | Reality |
@@ -553,7 +576,8 @@ own capabilities" can only be confirmed on the actual TV — that is the next st
 ### M1 — Core browser (gate: the site matrix loads 12/15 sites with D-pad navigation)
 - `BrowserHost` + one reusable WebView, stripped `WebSettings`
 - Navigation (back/forward/reload/stop), URL bar, history, bookmarks
-- On-screen keyboard, remote key routing, error/loading states
+- Remote key routing, error/loading states, bookmarks, downloads, explicit home and
+  search controls (the TV's own on-screen keyboard is used for text entry)
 - Native portal home screen with pinned site tiles
 
 ### M2 — Playback (gate: 1080p fullscreen playback for 30 min, hardware decode confirmed)
@@ -601,7 +625,7 @@ own capabilities" can only be confirmed on the actual TV — that is the next st
 | R6 | Sites detect the browser and serve the desktop experience | Medium — RAM blowup | Medium | TV-tuned UA by default, device-memory shim, per-site "use mobile version" one-tap override |
 | R7 | Ads/scripts dominate CPU on a weak SoC | Medium — stutter | High | Local block list (now in scope); native playback path bypasses page ads entirely |
 | R8 | Decoders can't do 1080p60 (only 1080p30) | Medium — judder on action content | Medium | Probe real capabilities; if 60 fps is unsupported, prefer 1080p30 over 720p60 |
-| R9 | No TV IME for text entry | Low–Medium | Medium | Ship our own on-screen keyboard |
+| R9 | No TV IME for text entry | Low | **Low** — the target TV has an on-screen keyboard | Use the system IME. A custom keyboard was planned and then dropped: the device answered the question, so we spend the bytes elsewhere. |
 | R10 | The site matrix is dominated by one big player (e.g. a single JS app) | Medium — a single site breaks the app | Medium | Isolate failures: a page crash must not take the browser down; always offer the native player for the same URL |
 
 ---
@@ -611,8 +635,10 @@ own capabilities" can only be confirmed on the actual TV — that is the next st
 To keep the "lightest" promise honest, these are **not** in Leo (v1):
 
 Ad blocking beyond a small local list · ad/tracker *tracking* protection · password
-manager · bookmarks sync · extensions · tab switching / multi-window · download
-manager · printing · desktop-mode CSS hacks · casting/Chromecast · picture-in-picture
+manager · bookmarks sync · extensions · tab switching / multi-window · a full
+download manager (parallel queue, pause/resume, categories, scheduling — Leo ships
+the simple case: a download that starts from the page and lands in one folder) ·
+printing · desktop-mode CSS hacks · casting/Chromecast · picture-in-picture
 · cloud account · any form of telemetry · any third-party SDK · Compose UI ·
 AppCompat/Material widgets · a bundled HTML engine.
 
@@ -637,7 +663,12 @@ debatable:
 
 ## 15. Next action
 
-1. **M0 is in flight** — see [`../README.md`](../README.md) for the build.
-2. Install the debug APK on the target TV and open **Diagnostics**; send the report.
-   That converts the remaining assumptions into facts.
-3. Then M1: the real browser loop (navigation, URL entry, D-pad, keyboard).
+1. **Reinstall the fixed preview build** on the TV (and the phone) over the previous
+   one — the same development key is used, so it installs in place. See
+   [`../docs/TESTING.md`](../docs/TESTING.md); no command line and no `adb`.
+2. **Work through every portal option** and confirm none of them crashes: Browse, My
+   sites, History, Settings, Diagnostics.
+3. **Open Diagnostics and photograph it.** That converts the remaining assumptions into
+   facts, and it now carries the last failure if anything went wrong.
+4. Then M1: the rest of the real browser loop — explicit home and search controls, a
+   bookmarks screen, downloads, and the native Media3 playback path.

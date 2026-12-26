@@ -247,6 +247,10 @@ class LeoApplication : Application() {
         }
         return builder.toString()
     }
+
+    private companion object {
+        const val TAG = "Leo"
+    }
 }
 
 /** The Leo application, from any context. Null when the app is not ours. */

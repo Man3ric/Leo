@@ -69,17 +69,22 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ```
 app/src/main/java/com/man3ric/leo/
-├── core/     CapabilityProbe · DeviceProfile · MemoryGovernor · PrefStore · Diagnostics
+├── core/     CapabilityProbe · DeviceProfile · LeoApplication (governor + crash handler)
+│             PrefStore · Diagnostics · SiteStore
 ├── web/      BrowserHost (the one WebView) · SettingsPolicy · Shim · Blocklist
-└── ui/       PortalActivity · BrowserActivity · DiagnosticsActivity · SettingsActivity
+└── ui/       PortalActivity · BrowserActivity · SitesActivity · HistoryActivity
+              SettingsActivity · DiagnosticsActivity · CrashActivity
 ```
 
-Two rules the codebase enforces:
+Three rules the codebase enforces:
 
 1. **One WebView.** There is never a second one; `BrowserHost.release()` is the only
    way out, and it exists for the cold reset.
 2. **No telemetry, ever.** Leo makes no network request of its own. The only thing
    that talks to the internet is the page the user asked for.
+3. **No silent failures.** A crash opens a screen with the stack trace, and the last
+   failure is printed at the top of Diagnostics. Screens never cast the Application
+   without checking, and `ManifestTest` keeps the manifest honest.
 
 ## License
 

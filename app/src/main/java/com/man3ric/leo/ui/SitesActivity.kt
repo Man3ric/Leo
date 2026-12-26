@@ -12,10 +12,10 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import com.man3ric.leo.R
-import com.man3ric.leo.core.LeoApplication
 import com.man3ric.leo.core.SiteEntry
 import com.man3ric.leo.core.SiteStore
 import com.man3ric.leo.core.UrlNormalizer
+import com.man3ric.leo.core.leoPrefs
 
 /**
  * The user's sites.

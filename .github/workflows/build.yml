@@ -86,6 +86,19 @@ jobs:
           fi
           tail -20 gradle-build.log
 
+      # The full build log is uploaded even when the build fails. The job
+      # annotation carries only the compiler's summary, and one Kotlin error
+      # can hide several lines of context.
+      - name: Upload the build log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: leo-build-log
+          path: |
+            gradle-build.log
+            error-report.txt
+          if-no-files-found: ignore
+
       - name: Check the release APK size budget
         run: |
           set -euo pipefail

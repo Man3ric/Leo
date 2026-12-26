@@ -72,10 +72,12 @@ class BrowserActivity : ComponentActivity() {
             errorText.visibility = View.VISIBLE
             errorText.text = getString(R.string.browser_no_webview)
             progressBar.visibility = View.GONE
-            app?.prefs?.recordFailure(
-                "could not create the WebView: " +
-                    (host.creationError?.javaClass?.name ?: "unknown reason"),
-            )
+            app?.let {
+                it.prefs.recordFailure(
+                    "could not create the WebView: " +
+                        (host.creationError?.javaClass?.name ?: "unknown reason"),
+                )
+            }
             return
         }
         host.attach(webContainer)
