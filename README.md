@@ -10,7 +10,7 @@ player, and a memory governor that treats every megabyte as scarce.
 | **Target OS** | Android 11 (API 30) and up |
 | **Target device** | Android TV, ~2 GB RAM, 4K 55" panel, weak SoC |
 | **Stack** | Kotlin, single Activity stack, system WebView (Chromium) + Media3 |
-| **APK budget** | ≤ 8 MB universal, no native libs, no ABI splits *(current release: 2.97 MB)* |
+| **APK budget** | ≤ 8 MB universal, no native libs, no ABI splits *(current release: under 3 MB)* |
 | **Status** | M0 (foundation) built and green in CI — see [`docs/PLAN.md`](docs/PLAN.md) |
 
 ## Why it exists
