@@ -60,6 +60,13 @@ class PrefStore(context: Context) {
         prefs.edit().putString(KEY_SITES, json).apply()
     }
 
+    /** The user's bookmarks, as stored. */
+    fun rawBookmarks(): String = prefs.getString(KEY_BOOKMARKS, "").orEmpty()
+
+    fun storeBookmarks(text: String) {
+        prefs.edit().putString(KEY_BOOKMARKS, text).apply()
+    }
+
     /**
      * The last failure Leo hit, if any.
      *
@@ -83,6 +90,7 @@ class PrefStore(context: Context) {
         const val KEY_PERSIST_SITE_DATA = "persist_site_data"
         const val KEY_HISTORY = "history"
         const val KEY_SITES = "sites"
+        const val KEY_BOOKMARKS = "bookmarks"
         const val KEY_LAST_FAILURE = "last_failure"
         const val MAX_HISTORY = 50
     }

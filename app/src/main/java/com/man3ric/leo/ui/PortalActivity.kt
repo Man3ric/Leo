@@ -33,6 +33,10 @@ class PortalActivity : ComponentActivity() {
             startActivity(Intent(this, HistoryActivity::class.java))
         }
 
+        findViewById<Button>(R.id.button_bookmarks).setOnClickListener {
+            startActivity(Intent(this, BookmarksActivity::class.java))
+        }
+
         findViewById<Button>(R.id.button_settings).setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
         }

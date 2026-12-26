@@ -1,17 +1,25 @@
 package com.man3ric.leo.ui
 
+import android.app.DownloadManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.os.Environment
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.webkit.URLUtil
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import com.man3ric.leo.R
+import com.man3ric.leo.core.BookmarkStore
 import com.man3ric.leo.core.CapabilityProbe
 import com.man3ric.leo.core.CapabilityReport
 import com.man3ric.leo.core.DeviceProfile
@@ -38,6 +46,11 @@ class BrowserActivity : ComponentActivity() {
     private lateinit var errorText: TextView
     private lateinit var webContainer: FrameLayout
     private lateinit var fullscreenHost: FrameLayout
+    private lateinit var saveButton: Button
+    private lateinit var bookmarks: BookmarkStore
+
+    /** What the device probe found, kept for the Home button's summary line. */
+    private var report: CapabilityReport? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -45,14 +58,16 @@ class BrowserActivity : ComponentActivity() {
 
         val app = leoApplication()
         prefs = leoPrefs()
+        bookmarks = BookmarkStore(prefs)
 
         urlField = findViewById(R.id.edit_url)
         progressBar = findViewById(R.id.progress)
         errorText = findViewById(R.id.text_error)
         webContainer = findViewById(R.id.web_container)
         fullscreenHost = findViewById(R.id.fullscreen_host)
+        saveButton = findViewById(R.id.button_save)
 
-        val report = app?.capabilityReport
+        report = app?.capabilityReport
         val profile = prefs.profileOverride ?: app?.profile ?: DeviceProfile.BALANCED
         val plan = SettingsPolicy.plan(
             profile = profile,
@@ -82,6 +97,9 @@ class BrowserActivity : ComponentActivity() {
         }
         host.attach(webContainer)
         app?.registerHost(host)
+        host.onDownload = { url, userAgent, contentDisposition, mimeType, _ ->
+            startDownload(url, userAgent, contentDisposition, mimeType)
+        }
 
         wireToolbar()
         wireBack()
@@ -90,11 +108,16 @@ class BrowserActivity : ComponentActivity() {
         if (!startUrl.isNullOrBlank()) {
             host.loadUrl(startUrl)
         } else {
-            host.loadStartPage(
-                sites = SiteStore(prefs).sites(),
-                summary = deviceSummary(report),
-            )
+            goHome()
         }
+    }
+
+    /** The start page: the user's tiles, and one line about this device. */
+    private fun goHome() {
+        host.loadStartPage(
+            sites = SiteStore(prefs).sites(),
+            summary = deviceSummary(report),
+        )
     }
 
     /** One line about this device, shown on the start page. */
@@ -119,6 +142,12 @@ class BrowserActivity : ComponentActivity() {
         findViewById<Button>(R.id.button_forward).setOnClickListener { host.goForward() }
         findViewById<Button>(R.id.button_reload).setOnClickListener { host.reload() }
         findViewById<Button>(R.id.button_go).setOnClickListener { submitUrl() }
+        findViewById<Button>(R.id.button_home).setOnClickListener { goHome() }
+        findViewById<Button>(R.id.button_bookmarks).setOnClickListener {
+            startActivity(Intent(this, BookmarksActivity::class.java))
+        }
+        findViewById<Button>(R.id.button_downloads).setOnClickListener { showDownloads() }
+        saveButton.setOnClickListener { toggleBookmark() }
 
         urlField.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
@@ -127,6 +156,83 @@ class BrowserActivity : ComponentActivity() {
             } else {
                 false
             }
+        }
+    }
+
+    /**
+     * Saves or unsaves the page on screen.
+     *
+     * The button says what it will do: "Save" when the page is not saved
+     * yet, "Saved" when it is. A remote user should not have to remember
+     * which state they are in.
+     */
+    private fun toggleBookmark() {
+        val url = host.currentUrl() ?: return
+        if (!url.startsWith("http")) {
+            Toast.makeText(this, R.string.browser_save_no_page, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val title = host.currentTitle()
+        val added = bookmarks.toggle(url, title)
+        saveButton.setText(if (added) R.string.browser_saved else R.string.browser_save)
+        Toast.makeText(
+            this,
+            if (added) R.string.bookmark_added else R.string.bookmark_removed,
+            Toast.LENGTH_SHORT,
+        ).show()
+    }
+
+    /** Keeps the Save button honest as the user moves between pages. */
+    private fun refreshSaveButton() {
+        val url = host.currentUrl()
+        val saved = url != null && url.startsWith("http") && bookmarks.isBookmarked(url)
+        saveButton.setText(if (saved) R.string.browser_saved else R.string.browser_save)
+    }
+
+    /**
+     * Hands a download to the system download manager.
+     *
+     * Leo does not write files itself: the system manager already knows how
+     * to put a file in the TV's Downloads folder, and it tells the user when
+     * the download finishes.
+     */
+    private fun startDownload(
+        url: String,
+        userAgent: String,
+        contentDisposition: String,
+        mimeType: String,
+    ) {
+        try {
+            val uri = Uri.parse(url)
+            val request = DownloadManager.Request(uri)
+            request.setMimeType(mimeType)
+            if (userAgent.isNotBlank()) {
+                request.addRequestHeader("User-Agent", userAgent)
+            }
+            request.setTitle(URLUtil.guessFileName(url, contentDisposition, mimeType))
+            request.setNotificationVisibility(
+                DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED,
+            )
+            request.setDestinationInExternalPublicDir(
+                Environment.DIRECTORY_DOWNLOADS,
+                URLUtil.guessFileName(url, contentDisposition, mimeType),
+            )
+            val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            manager.enqueue(request)
+            Toast.makeText(this, R.string.browser_download_started, Toast.LENGTH_SHORT).show()
+        } catch (t: Throwable) {
+            Toast.makeText(this, R.string.browser_download_failed, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** Opens whatever the TV uses to show downloads. */
+    private fun showDownloads() {
+        try {
+            val intent = Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(intent)
+        } catch (t: Throwable) {
+            Toast.makeText(this, R.string.browser_downloads_hint, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -192,6 +298,7 @@ class BrowserActivity : ComponentActivity() {
                     errorText.visibility = View.GONE
                     progressBar.visibility = View.GONE
                     host.currentUrl()?.let { urlField.setText(it) }
+                    refreshSaveButton()
                 }
 
                 BrowserHost.State.ERROR -> {
@@ -209,7 +316,7 @@ class BrowserActivity : ComponentActivity() {
         }
 
         override fun onTitle(title: String) {
-            // Reserved for the M4 title bar.
+            refreshSaveButton()
         }
 
         override fun onFullscreenChanged(fullscreen: Boolean) {

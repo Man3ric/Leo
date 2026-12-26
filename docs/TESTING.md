@@ -44,26 +44,30 @@ If the TV has no file manager at all, open the APK from the **Downloads** app
 Turn the TV on. Leo should appear in the **app row** on the home screen (and, if your
 TV shows a full app list, under "Apps" / "Leo").
 
-Press **OK** on Leo. You get a small home screen with three buttons:
+Press **OK** on Leo. You get a small home screen with six buttons:
 
 | Button | What to check |
 |---|---|
 | **Browse** | Opens the browser with a grid of site tiles. Move with the D-pad, press **OK** on a tile. This proves the WebView works on your TV. |
 | **My sites** | The tiles on the start page. **Add** your own sites here (name + address) and **Remove** the ones you do not want. Nothing you add leaves the TV. |
 | **History** | Pages you have visited. Select one to reopen it. |
+| **Bookmarks** | Pages you saved. Save one from the browser with the **Save** button, then find it here. |
 | **Settings** | Choose a performance profile (Auto / Conservative / Balanced / Turbo) and toggle ad blocking. |
 | **Diagnostics** | Prints what Leo found out about the TV. **Photograph this screen** — that is the most valuable thing you can send me. |
 
-Every one of those five buttons must open a screen. If any of them closes the app
+Every one of those six buttons must open a screen. If any of them closes the app
 or flashes and returns to the TV home screen, that is a crash — jump to
 [section 5](#5-if-something-goes-wrong-on-the-tv), which now has a way to show me
 exactly what went wrong.
 
-While you are in the browser:
+While you are in the browser there are two bars:
 
-- The bottom bar has **Back**, **Forward**, **Reload**, a URL field and **Go**.
-- Type a URL with the TV's own keyboard (OK on the URL field), or use the tiles.
-- Press **BACK** to go back a page.
+- The top bar has **Back**, **Forward**, **Reload**, a URL field and **Go**.
+- The second bar has **Home** (back to your tiles), **Save** (saves the page
+  you are on — it then reads **Saved**), **Bookmarks** and **Downloads**.
+
+To type a URL, press **OK** on the URL field and use the TV's own keyboard.
+Press **BACK** to go back a page.
 
 ### The photograph that helps most
 
@@ -107,9 +111,8 @@ verified on your hardware first:
 
 | Not yet | Planned for |
 |---|---|
-| Explicit **Home** and **Search** buttons in the browser | M1 |
-| A **bookmarks** screen | M1 |
-| **Downloads** | M1 |
+| A separate **Search** button (the URL field already searches) | M1 |
+| A download list inside Leo (downloads go to the TV's own Downloads folder) | M2 |
 | Fullscreen video polish, subtitles, resume position | M2 |
 | The native player for direct `.m3u8` / `.mpd` links | M2 |
 | "Continue watching" and the real portal | M4 |

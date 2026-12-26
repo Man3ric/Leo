@@ -580,6 +580,13 @@ Three lessons are now encoded in the build rather than in a comment:
   search controls (the TV's own on-screen keyboard is used for text entry)
 - Native portal home screen with pinned site tiles
 
+**Status (2026-12-26):** implemented. The portal is native, the site list is
+editable on the device, and the browser has back/forward/reload/home, a URL field
+that searches as well as navigates, bookmarks with a save toggle, a history screen,
+and downloads handed to the system download manager. Still open: a distinct
+**Search** control (the URL field covers it today), a download list inside Leo, and
+the site matrix itself, which needs the real TV.
+
 ### M2 — Playback (gate: 1080p fullscreen playback for 30 min, hardware decode confirmed)
 - Fullscreen video host + `onShowCustomView` handling, keep-awake
 - EME permission grant, DRM probe surfaced in the UI

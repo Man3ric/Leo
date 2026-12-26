@@ -69,6 +69,16 @@ class BrowserHost(
         private set
 
     /**
+     * Called when the page asks the browser to download a file.
+     *
+     * The browser does not download anything itself: it hands the URL to the
+     * system [android.app.DownloadManager], which already knows how to write
+     * to the TV's Downloads folder without another permission.
+     */
+    var onDownload: ((url: String, userAgent: String, contentDisposition: String, mimeType: String, length: Long) -> Unit)? =
+        null
+
+    /**
      * Creates and configures the WebView. Call once per Activity.
      *
      * @return false when the device has no WebView provider at all. That is a
@@ -99,6 +109,9 @@ class BrowserHost(
 
         web.webViewClient = LeoWebViewClient()
         web.webChromeClient = LeoWebChromeClient()
+        web.setDownloadListener { url, userAgent, contentDisposition, mimeType, contentLength ->
+            onDownload?.invoke(url, userAgent, contentDisposition, mimeType, contentLength)
+        }
 
         val debuggable = (activity.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         WebView.setWebContentsDebuggingEnabled(debuggable)
@@ -139,6 +152,11 @@ class BrowserHost(
     }
 
     fun currentUrl(): String? = webView?.url
+
+    /** The title of the page on screen, used as a bookmark's label. */
+    fun currentTitle(): String = pageTitle
+
+    private var pageTitle: String = ""
 
     fun canGoBack(): Boolean = webView?.canGoBack() == true
 
@@ -380,7 +398,8 @@ class BrowserHost(
         }
 
         override fun onReceivedTitle(view: WebView, title: String?) {
-            listener.onTitle(title.orEmpty())
+            pageTitle = title.orEmpty()
+            listener.onTitle(pageTitle)
         }
 
         /**
