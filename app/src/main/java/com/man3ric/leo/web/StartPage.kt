@@ -1,5 +1,7 @@
 package com.man3ric.leo.web
 
+import com.man3ric.leo.core.SiteEntry
+
 /**
  * The built-in start page.
  *
@@ -10,37 +12,19 @@ package com.man3ric.leo.web
  * access, no asset loader, no extra dependency, and nothing to download before
  * the first frame appears.
  */
-data class StartSite(
-    val name: String,
-    val url: String,
-    val note: String = "",
-)
-
 object StartPage {
-
-    /** The default set. The real list should come from the owner's watch list. */
-    val DEFAULT_SITES: List<StartSite> = listOf(
-        StartSite("YouTube", "https://www.youtube.com/tv", "Video"),
-        StartSite("Twitch", "https://www.twitch.tv", "Live"),
-        StartSite("Pluto TV", "https://pluto.tv", "Free live TV"),
-        StartSite("Dailymotion", "https://www.dailymotion.com", "Video"),
-        StartSite("Vimeo", "https://vimeo.com", "Video"),
-        StartSite("Reddit", "https://www.reddit.com", "Forums"),
-        StartSite("Wikipedia", "https://www.wikipedia.org", "Reference"),
-        StartSite("Search", "https://duckduckgo.com", "Search the web"),
-    )
 
     /**
      * @param sites the tiles to show
      * @param summary one line about the device, so the user can see that Leo
      *   knows what it is running on (RAM, profile, decoder).
      */
-    fun html(sites: List<StartSite> = DEFAULT_SITES, summary: String = ""): String {
+    fun html(sites: List<SiteEntry>, summary: String = ""): String {
         val tiles = sites.joinToString("\n") { site ->
             """
-            <a class="tile" href="${site.url}">
-              <span class="name">${site.name}</span>
-              <span class="note">${site.note}</span>
+            <a class="tile" href="${escape(site.url)}">
+              <span class="name">${escape(site.name)}</span>
+              <span class="note">${escape(hostOf(site.url))}</span>
             </a>
             """.trimIndent()
         }
@@ -56,33 +40,32 @@ object StartPage {
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
   html, body {
-    margin: 0; padding: 0; height: 100%;
+    margin: 0; padding: 0; min-height: 100%;
     background: #0A0C10; color: #F3F5F9;
     font-family: sans-serif; -webkit-user-select: none; user-select: none;
-    overflow: hidden;
   }
   body { padding: 4vh 5vw; }
-  header { margin-bottom: 4vh; }
-  h1 { margin: 0; font-size: 42px; letter-spacing: 6px; color: #4ADE80; }
+  header { margin-bottom: 3vh; }
+  h1 { margin: 0; font-size: 40px; letter-spacing: 6px; color: #4ADE80; }
   p.sub { margin: 6px 0 0; color: #9AA4B2; font-size: 18px; }
   .grid {
-    display: grid; gap: 18px;
-    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    display: grid; gap: 16px;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   }
   .tile {
     display: flex; flex-direction: column; justify-content: center;
-    min-height: 108px; padding: 18px 22px;
+    min-height: 104px; padding: 16px 20px;
     background: #151922; color: #F3F5F9; text-decoration: none;
     border: 2px solid #1E2430; border-radius: 12px;
     outline: none;
   }
-  .tile .name { font-size: 26px; font-weight: 600; }
-  .tile .note { font-size: 16px; color: #9AA4B2; margin-top: 6px; }
+  .tile .name { font-size: 24px; font-weight: 600; }
+  .tile .note { font-size: 15px; color: #9AA4B2; margin-top: 6px; }
   .tile:focus, .tile:focus-visible {
     border-color: #4ADE80; background: #1E2430; outline: none;
   }
   footer {
-    position: fixed; left: 5vw; right: 5vw; bottom: 3vh;
+    margin-top: 3vh;
     color: #9AA4B2; font-size: 15px;
   }
 </style>
@@ -99,5 +82,20 @@ $tiles
 </body>
 </html>
         """.trimIndent()
+    }
+
+    private fun escape(value: String): String = value
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("\"", "&quot;")
+
+    private fun hostOf(url: String): String {
+        var rest = url.trim()
+        val scheme = rest.indexOf("://")
+        if (scheme >= 0) rest = rest.substring(scheme + 3)
+        val end = rest.indexOfFirst { it == '/' || it == '?' || it == '#' }
+        if (end >= 0) rest = rest.substring(0, end)
+        return rest.removePrefix("www.")
     }
 }

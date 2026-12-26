@@ -17,6 +17,7 @@ import com.man3ric.leo.core.CapabilityReport
 import com.man3ric.leo.core.LeoApplication
 import com.man3ric.leo.core.PrefStore
 import com.man3ric.leo.core.ProfileSelector
+import com.man3ric.leo.core.SiteStore
 import com.man3ric.leo.core.UrlNormalizer
 import com.man3ric.leo.web.BrowserHost
 import com.man3ric.leo.web.SettingsPolicy
@@ -73,7 +74,10 @@ class BrowserActivity : ComponentActivity() {
         if (!startUrl.isNullOrBlank()) {
             host.loadUrl(startUrl)
         } else {
-            host.loadStartPage(deviceSummary(report))
+            host.loadStartPage(
+                sites = SiteStore(prefs).sites(),
+                summary = deviceSummary(report),
+            )
         }
     }
 

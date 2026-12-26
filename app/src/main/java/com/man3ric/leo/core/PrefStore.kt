@@ -43,7 +43,6 @@ class PrefStore(context: Context) {
         if (raw.isEmpty()) return emptyList()
         return raw.split('\n').filter { it.isNotBlank() }
     }
-
     fun recordVisit(url: String) {
         if (url.isBlank()) return
         val updated = (listOf(url) + history().filterNot { it == url }).take(MAX_HISTORY)
@@ -54,12 +53,20 @@ class PrefStore(context: Context) {
         prefs.edit().remove(KEY_HISTORY).apply()
     }
 
+    /** The user's site list, as stored. Empty means "use the defaults". */
+    fun rawSites(): String = prefs.getString(KEY_SITES, "").orEmpty()
+
+    fun storeSites(json: String) {
+        prefs.edit().putString(KEY_SITES, json).apply()
+    }
+
     private companion object {
         const val KEY_PROFILE = "profile"
         const val KEY_BLOCK_ADS = "block_ads"
         const val KEY_NATIVE_PLAYER = "native_player"
         const val KEY_PERSIST_SITE_DATA = "persist_site_data"
         const val KEY_HISTORY = "history"
+        const val KEY_SITES = "sites"
         const val MAX_HISTORY = 50
     }
 }

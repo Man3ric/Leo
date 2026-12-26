@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/leo_bg"
+    android:orientation="vertical"
+    android:padding="@dimen/space_md">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/sites_title"
+        android:textColor="@color/leo_text"
+        android:textSize="@dimen/text_title"
+        android:textStyle="bold" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/space_xs"
+        android:text="@string/sites_hint"
+        android:textColor="@color/leo_text_dim"
+        android:textSize="@dimen/text_body" />
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="@dimen/space_sm"
+        android:layout_weight="1">
+
+        <LinearLayout
+            android:id="@+id/list_container"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+    </ScrollView>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/space_sm"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/button_add_site"
+            android:layout_width="0dp"
+            android:layout_height="@dimen/button_min_height"
+            android:layout_weight="1"
+            android:layout_marginEnd="@dimen/space_sm"
+            android:background="@drawable/bg_button"
+            android:focusable="true"
+            android:text="@string/sites_add"
+            android:textColor="@color/leo_text"
+            android:textSize="@dimen/text_mono" />
+
+        <Button
+            android:id="@+id/button_reset_sites"
+            android:layout_width="0dp"
+            android:layout_height="@dimen/button_min_height"
+            android:layout_weight="1"
+            android:layout_marginEnd="@dimen/space_sm"
+            android:background="@drawable/bg_button"
+            android:focusable="true"
+            android:text="@string/sites_reset"
+            android:textColor="@color/leo_text"
+            android:textSize="@dimen/text_mono" />
+
+        <Button
+            android:id="@+id/button_sites_done"
+            android:layout_width="0dp"
+            android:layout_height="@dimen/button_min_height"
+            android:layout_weight="1"
+            android:background="@drawable/bg_button"
+            android:focusable="true"
+            android:text="@string/diagnostics_close"
+            android:textColor="@color/leo_text"
+            android:textSize="@dimen/text_mono" />
+    </LinearLayout>
+</LinearLayout>

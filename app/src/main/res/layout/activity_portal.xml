@@ -1,79 +1,108 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/leo_bg"
-    android:gravity="center"
-    android:orientation="vertical"
-    android:padding="@dimen/space_xl">
-
-    <ImageView
-        android:layout_width="@dimen/icon_size"
-        android:layout_height="@dimen/icon_size"
-        android:contentDescription="@string/app_name"
-        android:src="@drawable/ic_leo" />
-
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="@dimen/space_md"
-        android:text="@string/app_name"
-        android:textColor="@color/leo_text"
-        android:textSize="@dimen/text_display"
-        android:textStyle="bold" />
-
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="@dimen/space_xs"
-        android:text="@string/portal_tagline"
-        android:textColor="@color/leo_text_dim"
-        android:textSize="@dimen/text_body" />
+    android:fillViewport="true">
 
     <LinearLayout
-        android:layout_width="wrap_content"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="@dimen/space_lg"
-        android:orientation="horizontal">
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="@dimen/space_xl">
 
-        <Button
-            android:id="@+id/button_browse"
-            android:layout_width="@dimen/button_min_width"
-            android:layout_height="@dimen/button_min_height"
-            android:layout_marginEnd="@dimen/space_md"
-            android:background="@drawable/bg_button"
-            android:focusable="true"
-            android:text="@string/portal_browse"
-            android:textColor="@color/leo_text"
-            android:textSize="@dimen/text_title" />
+        <ImageView
+            android:layout_width="@dimen/icon_size"
+            android:layout_height="@dimen/icon_size"
+            android:contentDescription="@string/app_name"
+            android:src="@drawable/ic_leo" />
 
-        <Button
-            android:id="@+id/button_diagnostics"
-            android:layout_width="@dimen/button_min_width"
-            android:layout_height="@dimen/button_min_height"
-            android:layout_marginEnd="@dimen/space_md"
-            android:background="@drawable/bg_button"
-            android:focusable="true"
-            android:text="@string/portal_diagnostics"
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_md"
+            android:text="@string/app_name"
             android:textColor="@color/leo_text"
-            android:textSize="@dimen/text_title" />
+            android:textSize="@dimen/text_display"
+            android:textStyle="bold" />
 
-        <Button
-            android:id="@+id/button_settings"
-            android:layout_width="@dimen/button_min_width"
-            android:layout_height="@dimen/button_min_height"
-            android:background="@drawable/bg_button"
-            android:focusable="true"
-            android:text="@string/portal_settings"
-            android:textColor="@color/leo_text"
-            android:textSize="@dimen/text_title" />
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_xs"
+            android:text="@string/portal_tagline"
+            android:textColor="@color/leo_text_dim"
+            android:textSize="@dimen/text_body" />
+
+        <!-- A single column: the D-pad only has to walk up and down. -->
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_lg"
+            android:orientation="vertical">
+
+            <Button
+                android:id="@+id/button_browse"
+                android:layout_width="@dimen/button_min_width"
+                android:layout_height="@dimen/button_min_height"
+                android:layout_marginBottom="@dimen/space_sm"
+                android:background="@drawable/bg_button"
+                android:focusable="true"
+                android:text="@string/portal_browse"
+                android:textColor="@color/leo_text"
+                android:textSize="@dimen/text_title" />
+
+            <Button
+                android:id="@+id/button_sites"
+                android:layout_width="@dimen/button_min_width"
+                android:layout_height="@dimen/button_min_height"
+                android:layout_marginBottom="@dimen/space_sm"
+                android:background="@drawable/bg_button"
+                android:focusable="true"
+                android:text="@string/portal_sites"
+                android:textColor="@color/leo_text"
+                android:textSize="@dimen/text_title" />
+
+            <Button
+                android:id="@+id/button_history"
+                android:layout_width="@dimen/button_min_width"
+                android:layout_height="@dimen/button_min_height"
+                android:layout_marginBottom="@dimen/space_sm"
+                android:background="@drawable/bg_button"
+                android:focusable="true"
+                android:text="@string/portal_history"
+                android:textColor="@color/leo_text"
+                android:textSize="@dimen/text_title" />
+
+            <Button
+                android:id="@+id/button_settings"
+                android:layout_width="@dimen/button_min_width"
+                android:layout_height="@dimen/button_min_height"
+                android:layout_marginBottom="@dimen/space_sm"
+                android:background="@drawable/bg_button"
+                android:focusable="true"
+                android:text="@string/portal_settings"
+                android:textColor="@color/leo_text"
+                android:textSize="@dimen/text_title" />
+
+            <Button
+                android:id="@+id/button_diagnostics"
+                android:layout_width="@dimen/button_min_width"
+                android:layout_height="@dimen/button_min_height"
+                android:background="@drawable/bg_button"
+                android:focusable="true"
+                android:text="@string/portal_diagnostics"
+                android:textColor="@color/leo_text"
+                android:textSize="@dimen/text_title" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_lg"
+            android:text="@string/portal_hint"
+            android:textColor="@color/leo_text_dim"
+            android:textSize="@dimen/text_body" />
     </LinearLayout>
-
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="@dimen/space_lg"
-        android:text="@string/portal_hint"
-        android:textColor="@color/leo_text_dim"
-        android:textSize="@dimen/text_body" />
-</LinearLayout>
+</ScrollView>

@@ -1,0 +1,67 @@
+package com.man3ric.leo.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SiteStoreTest {
+
+    private var stored: String = ""
+    private fun store() = SiteStore(read = { stored }, write = { stored = it })
+
+    @Test
+    fun `a fresh install starts with the default sites`() {
+        val sites = store().sites()
+        assertTrue(sites.isNotEmpty())
+        assertEquals("YouTube", sites.first().name)
+    }
+
+    @Test
+    fun `added sites are kept`() {
+        val store = store()
+        store.add("My Server", "https://192.168.1.10:8096")
+        val names = store.sites().map { it.name }
+        assertTrue(names.contains("My Server"))
+    }
+
+    @Test
+    fun `sites survive a reload`() {
+        val store = store()
+        store.add("Channel", "https://example.org/live")
+        val reloaded = store()
+        assertTrue(reloaded.sites().any { it.name == "Channel" })
+    }
+
+    @Test
+    fun `removing a site takes it out of the list`() {
+        val store = store()
+        val before = store.sites()
+        store.removeAt(0)
+        val after = store.sites()
+        assertEquals(before.size - 1, after.size)
+        assertTrue(!after.any { it.name == before.first().name })
+    }
+
+    @Test
+    fun `removing out of range does nothing`() {
+        val store = store()
+        val before = store.sites().size
+        store.removeAt(999)
+        assertEquals(before, store.sites().size)
+    }
+
+    @Test
+    fun `reset goes back to the defaults`() {
+        val store = store()
+        store.add("Temporary", "https://example.com")
+        store.reset()
+        assertEquals(SiteStore.defaultSites().size, store.sites().size)
+        assertTrue(!store.sites().any { it.name == "Temporary" })
+    }
+
+    @Test
+    fun `corrupt storage falls back to the defaults`() {
+        stored = "{not json at all"
+        assertEquals(SiteStore.defaultSites().size, store().sites().size)
+    }
+}

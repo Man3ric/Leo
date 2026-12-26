@@ -4,9 +4,25 @@
 
     <string name="portal_tagline">Streaming browser</string>
     <string name="portal_browse">Browse</string>
+    <string name="portal_sites">My sites</string>
+    <string name="portal_history">History</string>
     <string name="portal_diagnostics">Diagnostics</string>
     <string name="portal_settings">Settings</string>
     <string name="portal_hint">Pick up the remote and choose</string>
+
+    <string name="sites_title">My sites</string>
+    <string name="sites_hint">These are the tiles on the start page. Select one to open it, or remove it.</string>
+    <string name="sites_add">Add site</string>
+    <string name="sites_remove">Remove</string>
+    <string name="sites_reset">Defaults</string>
+    <string name="sites_empty">No sites yet. Add one.</string>
+    <string name="sites_name_hint">Name</string>
+    <string name="sites_url_hint">Address</string>
+
+    <string name="history_title">History</string>
+    <string name="history_hint">Visited pages, newest first. Kept on this device only.</string>
+    <string name="history_clear">Clear</string>
+    <string name="history_empty">Nothing visited yet.</string>
 
     <string name="browser_url_hint">Type a URL or search</string>
     <string name="browser_go">Go</string>

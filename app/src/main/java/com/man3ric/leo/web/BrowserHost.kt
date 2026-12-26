@@ -23,6 +23,7 @@ import androidx.webkit.WebViewFeature
 import com.man3ric.leo.core.Blocklist
 import com.man3ric.leo.core.DeviceProfile
 import com.man3ric.leo.core.PrefStore
+import com.man3ric.leo.core.SiteEntry
 import java.io.ByteArrayInputStream
 
 /**
@@ -105,10 +106,10 @@ class BrowserHost(
      * Handed to the WebView as a data URL: no file access, no asset loader,
      * no download before the first frame.
      */
-    fun loadStartPage(summary: String = "") {
+    fun loadStartPage(sites: List<SiteEntry>, summary: String = "") {
         webView?.loadDataWithBaseURL(
             "https://leo.local/",
-            StartPage.html(summary = summary),
+            StartPage.html(sites = sites, summary = summary),
             "text/html",
             "UTF-8",
             null,
