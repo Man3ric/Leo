@@ -54,33 +54,47 @@ class DiagnosticsActivity : ComponentActivity() {
         findViewById<Button>(R.id.button_copy).setOnClickListener { copyReport() }
         findViewById<Button>(R.id.button_close).setOnClickListener { finish() }
 
+        wireScrolling()
         runProbe()
     }
 
     private fun runProbe() {
-        reportText.text = getString(R.string.diagnostics_running)
+        show(getString(R.string.diagnostics_running))
         val activity = this
         executor.execute {
             val report = try {
                 CapabilityProbe.probe(activity)
             } catch (t: Throwable) {
                 main.post {
-                    reportText.text = compose(null) +
-                        "\n" + getString(R.string.diagnostics_failed) + "\n" +
-                        t.javaClass.name + (t.message?.let { ": $it" } ?: "")
+                    show(
+                        compose(null) +
+                            "\n" + getString(R.string.diagnostics_failed) + "\n" +
+                            t.javaClass.name + (t.message?.let { ": $it" } ?: ""),
+                    )
                 }
                 return@execute
             }
             main.post {
-                reportText.text = compose(report)
+                show(compose(report))
                 // The media type probe needs a live WebView, so it runs here.
                 MediaTypeProbe.probe(activity) { support ->
                     main.post {
-                        reportText.text = compose(report.copy(mediaTypeSupport = support))
+                        show(compose(report.copy(mediaTypeSupport = support)))
                     }
                 }
             }
         }
+    }
+
+    /**
+     * Puts text on the screen and puts the focus on it.
+     *
+     * The focus matters: the D-pad scrolls the report, so the report has to
+     * be the thing the remote is pointing at.
+     */
+    private fun show(text: String) {
+        reportText.text = text
+        reportText.requestFocus()
     }
 
     /**
@@ -140,29 +154,28 @@ class DiagnosticsActivity : ComponentActivity() {
      * single `TextView` — nothing to move. So the up and down keys scroll it
      * by hand while the report has focus, and the focus moves on to the
      * buttons once the report is at the end.
+     *
+     * The key listener sits on the report itself rather than on the
+     * Activity: `ComponentActivity.dispatchKeyEvent` is a restricted API, and
+     * a browser that will not compile is worse than a browser that scrolls
+     * in a slightly different way.
      */
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN && reportHasFocus()) {
-            when (event.keyCode) {
-                KeyEvent.KEYCODE_DPAD_DOWN -> {
-                    if (scrollView.canScrollVertically(1)) {
-                        scrollView.scrollBy(0, scrollStep())
-                        return true
-                    }
-                }
-
-                KeyEvent.KEYCODE_DPAD_UP -> {
-                    if (scrollView.canScrollVertically(-1)) {
-                        scrollView.scrollBy(0, -scrollStep())
-                        return true
-                    }
-                }
+    private fun wireScrolling() {
+        reportText.setOnKeyListener { _, keyCode, event ->
+            if (event.action != KeyEvent.ACTION_DOWN) {
+                false
+            } else if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN && scrollView.canScrollVertically(1)) {
+                scrollView.scrollBy(0, scrollStep())
+                true
+            } else if (keyCode == KeyEvent.KEYCODE_DPAD_UP && scrollView.canScrollVertically(-1)) {
+                scrollView.scrollBy(0, -scrollStep())
+                true
+            } else {
+                // Nothing more to scroll: let the focus move on to the buttons.
+                false
             }
         }
-        return super.dispatchKeyEvent(event)
     }
-
-    private fun reportHasFocus(): Boolean = reportText.hasFocus()
 
     /** About a third of the screen per press: enough to read, quick enough. */
     private fun scrollStep(): Int {
