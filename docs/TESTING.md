@@ -76,17 +76,30 @@ Press **BACK** to go back a page.
 
 ### If Cinejoy is still a blank page
 
-Work down this list — the first one is the most likely:
+Work down this list, in order:
 
+0. **Update the TV's browser engine.** The TV that reported back runs
+   WebView **83** — from 2020. Modern sites (Cinejoy is built with Svelte,
+   which asks for Chrome 96 or newer) call JavaScript features that engine
+   does not have, so the page dies on load and shows nothing. Leo now
+   supplies the most common missing pieces itself, but it cannot supply
+   everything. On the TV, open the **Play Store** and update
+   **Android System WebView** (and **Chrome**, if it is installed), then
+   force-stop Leo (Settings → Apps → Leo → Force stop) and open it again.
+   No Play Store on the TV? Then the engine can only be updated by the TV
+   manufacturer — tell me, because that changes what Leo has to work
+   around.
 1. **Menu → Settings → Safety checks → off**, then open Cinejoy again.
    Google sometimes flags a whole streaming domain, and when it does Leo
    shows the warning page instead of the site. It looks like a broken
-   browser, so this is worth trying first.
+   browser, so this is worth trying.
 2. **Menu → Settings → Site layout → Desktop**, then open Cinejoy again.
    Some services only ship a desktop player.
-3. Open **Diagnostics** and photograph the top of the screen. If the report
-   says the page could not be loaded, the reason is printed at the top under
-   "Last failure" — that is exactly what I need.
+3. Open **Diagnostics** and photograph the top of the screen. The reason a
+   page failed is printed at the top under "Last failure" — since this
+   build it includes the actual JavaScript error the page died with (for
+   example "replaceAll is not a function"), an HTTP refusal from the site,
+   and renderer crashes. That line is exactly what I need.
 
 ### The photograph that helps most
 

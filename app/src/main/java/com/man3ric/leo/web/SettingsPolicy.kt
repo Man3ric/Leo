@@ -77,10 +77,9 @@ object SettingsPolicy {
         // Autoplay. On a phone the gesture requirement stops nuisance audio;
         // on a TV the job is to play the film, and a player that opens in a
         // pop-up has no gesture of its own — so the film would never start.
-        // The Conservative profile keeps the gesture requirement, because on
-        // a device that tight the CPU spent decoding is CPU not spent
-        // starting.
-        mediaPlaybackRequiresUserGesture = profile == DeviceProfile.CONSERVATIVE,
+        // This is off for every profile, Conservative included: a user who
+        // pressed OK on a title has given all the consent there is.
+        mediaPlaybackRequiresUserGesture = false,
         // Safe Browsing judges a whole domain, and a free streaming service
         // with a poor reputation gets its whole site blocked — which looks to
         // the user exactly like a broken browser. The default stays on; the

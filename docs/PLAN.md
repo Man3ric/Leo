@@ -623,6 +623,26 @@ published at <https://github.com/Man3ric/Leo/releases/tag/dev-latest>. The
 physical-TV check is still outstanding and is the only thing that can close this
 milestone.
 
+**TV round two (2026-12-27, evening).** Diagnostics now completes on the real
+TV, and it changed the diagnosis. The set is a MediaTek `m7332` board with
+1,385 MB of RAM visible (582 MB free), a 1080p hardware H.264/HEVC/VP9/AV1
+decoder and Widevine L1 — but its WebView provider is **Chrome 83**, thirteen
+majors below the Chrome 96 floor Svelte asks for. Cinejoy (a SvelteKit app)
+still showed a black page. Two code-level causes were fixed at once:
+third-party cookies and autoplay are no longer switched off by the
+Conservative profile (that profile is what a 1.4 GB TV gets, and a cookie
+costs bytes, not RAM), and the capability shim now doubles as a
+compatibility shim, supplying the builtins modern apps call on their first
+render (`String#replaceAll`, `Promise.any`, `Array#at`, `structuredClone`,
+`crypto.randomUUID`, and friends) to engines that lack them. The browser
+also got honest about failure: JavaScript errors, HTTP refusals and renderer
+deaths are recorded where Diagnostics shows them, a dead renderer rebuilds
+the WebView and reloads the page instead of leaving a black screen, and the
+summary warns in plain English when the engine is too old for modern sites.
+What Leo cannot do is update another package: if the TV has a Play Store,
+updating Android System WebView / Chrome there remains the single most
+effective step, and the test guide now says so first.
+
 ### M2 — Playback (gate: 1080p fullscreen playback for 30 min, hardware decode confirmed)
 - Fullscreen video host + `onShowCustomView` handling, keep-awake
 - EME permission grant, DRM probe surfaced in the UI

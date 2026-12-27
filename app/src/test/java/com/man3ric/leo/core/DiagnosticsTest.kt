@@ -17,7 +17,7 @@ class DiagnosticsTest {
         androidRelease = "11",
         sdkInt = 30,
         webViewPackage = "com.google.android.webview",
-        webViewVersion = "122.0.6261.119",
+        webViewVersion = webViewVersion,
         webViewFeatures = mapOf("OFFSCREEN_PRE_RASTER" to true),
         widevineSecurityLevel = widevine,
         widevineHdcpLevel = "2.2",
@@ -79,6 +79,20 @@ class DiagnosticsTest {
         assertTrue(summary.contains("Web browser : OK"))
         assertTrue(summary.contains("1080p hardware decode OK"))
         assertTrue(summary.contains("L1 (full HD possible)"))
+    }
+
+    @Test
+    fun `the summary warns when the webview engine is too old for modern sites`() {
+        // The developer's TV ships WebView 83. Modern app frameworks (Svelte
+        // asks for Chrome 96+) call builtins that do not exist there, so the
+        // page dies on load with no visible error — the summary must say so.
+        val old = Diagnostics.summary(report(webViewVersion = "83.0.4103.120"))
+        assertTrue(old.contains("TOO OLD"))
+        assertTrue(old.contains("version 83"))
+        assertTrue(old.contains("update Android System WebView or Chrome"))
+
+        val modern = Diagnostics.summary(report(webViewVersion = "122.0.6261.119"))
+        assertTrue(!modern.contains("TOO OLD"))
     }
 
     @Test

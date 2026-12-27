@@ -26,13 +26,17 @@ enum class DeviceProfile(val id: String, val label: String) {
     /**
      * Third-party cookies.
      *
-     * On for every profile except the most conservative one. Many streaming
-     * sites play their video inside a frame served by another domain, and
-     * that frame keeps its session in a third-party cookie: block those and
-     * the player shows nothing at all. A cookie is a few dozen bytes; a
-     * broken player is the whole evening.
+     * On for **every** profile, including Conservative. This used to be off
+     * on Conservative, on the theory that everything costs something — but a
+     * cookie costs a few dozen bytes, and off is what broke sites: anti-bot
+     * guards (DDoS-Guard and friends) set their clearance cookie and serve a
+     * blank challenge page until it comes back, and players that live in
+     * another domain's frame keep their session the same way. On the
+     * developer's TV (1.4 GB, so Conservative) that was a black page. The
+     * memory a profile saves must come from switches that actually use
+     * memory; cookies are not one of them.
      */
-    val allowsThirdPartyCookies: Boolean get() = this != CONSERVATIVE
+    val allowsThirdPartyCookies: Boolean get() = true
 
     val preloadsNextSite: Boolean get() = this == TURBO
 

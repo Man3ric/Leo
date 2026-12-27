@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.os.Message
+import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -66,6 +67,16 @@ class BrowserHost(
     private var fullscreenHost: ViewGroup? = null
     private var released = false
 
+    /** Where the WebView lives, so it can be rebuilt if its renderer dies. */
+    private var contentContainer: ViewGroup? = null
+
+    /** The last http(s) page we navigated to — what a rebuild reloads. */
+    private var lastUrl: String? = null
+
+    private var lastJsError: String = ""
+    private var lastJsErrorAt: Long = 0L
+    private var lastRecreateAt: Long = 0L
+
     /** Why the WebView could not be created, if it could not. */
     var creationError: Throwable? = null
         private set
@@ -102,31 +113,46 @@ class BrowserHost(
         shimScript = capabilityShim
         fullscreenHost = host
         released = false
+        return buildWebView() != null
+    }
 
+    /**
+     * Builds and configures a fresh WebView with the current plan. Used at
+     * start-up and again when a page's renderer process dies: on a low-RAM
+     * TV that is a when, not an if, and the alternative to rebuilding is a
+     * black screen the user has to interpret as a broken site.
+     */
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun buildWebView(): WebView? {
         val web = try {
             WebView(activity)
         } catch (t: Throwable) {
             creationError = t
-            return false
+            return null
         }
         webView = web
         creationError = null
 
         try {
-            applySettings(web, settingsPlan)
+            applySettings(web, plan)
         } catch (t: Throwable) {
             // A provider that rejects a setting is not worth crashing over.
         }
 
         web.webViewClient = LeoWebViewClient()
         web.webChromeClient = LeoWebChromeClient()
+        // Installs the shim at document start where the provider supports
+        // it; older providers get the onPageStarted fallback instead. (This
+        // call was missing — the function existed but nothing invoked it, so
+        // on supporting providers the shim simply never ran.)
+        injectShim(web)
         web.setDownloadListener { url, userAgent, contentDisposition, mimeType, contentLength ->
             onDownload?.invoke(url, userAgent, contentDisposition, mimeType, contentLength)
         }
 
         val debuggable = (activity.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         WebView.setWebContentsDebuggingEnabled(debuggable)
-        return true
+        return web
     }
 
     /** Attaches the WebView to the view hierarchy. */
@@ -143,6 +169,7 @@ class BrowserHost(
     }
 
     fun loadUrl(url: String) {
+        if (url.startsWith("http")) lastUrl = url
         webView?.loadUrl(url)
     }
 
@@ -247,6 +274,56 @@ class BrowserHost(
         }
     }
 
+    /**
+     * Rebuilds the WebView after its renderer process died and reloads the
+     * page that was on screen. Guarded against a renderer that dies again
+     * immediately: one rebuild per few seconds, then the error state stands
+     * and the user sees the message instead of a black screen.
+     */
+    private fun recreateAfterRendererGone(dead: WebView) {
+        if (released) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastRecreateAt < RENDERER_RECREATE_GUARD_MILLIS) {
+            listener.onStateChanged(State.ERROR)
+            return
+        }
+        lastRecreateAt = now
+        val container = contentContainer
+        val url = lastUrl ?: dead.url
+        try {
+            (dead.parent as? ViewGroup)?.removeView(dead)
+        } catch (t: Throwable) {
+            // Best effort: destroying a dead view is the part that matters.
+        }
+        try {
+            dead.destroy()
+        } catch (t: Throwable) {
+            // Ignore: the renderer is already gone.
+        }
+        if (webView === dead) webView = null
+        if (container == null) return
+        buildWebView() ?: return
+        attach(container)
+        if (!url.isNullOrBlank()) loadUrl(url) else listener.onStateChanged(State.LOADED)
+    }
+
+    /**
+     * Records a page JavaScript error where Diagnostics can show it.
+     *
+     * A blank page with no explanation was the hardest failure to report
+     * from a couch: the HTML loaded, the app script threw (on an old engine,
+     * usually a builtin that does not exist yet), and nothing on screen said
+     * why. The same error repeated within a few seconds is recorded once.
+     */
+    private fun noteJsError(text: String) {
+        val trimmed = text.take(300)
+        val now = SystemClock.elapsedRealtime()
+        if (trimmed == lastJsError && now - lastJsErrorAt < JS_ERROR_REPEAT_MILLIS) return
+        lastJsError = trimmed
+        lastJsErrorAt = now
+        onLoadError?.invoke(currentUrl().orEmpty(), "JavaScript error: $trimmed")
+    }
+
     @Suppress("DEPRECATION")
     private fun applySettings(web: WebView, settingsPlan: WebSettingsPlan) {
         val s = web.settings
@@ -289,7 +366,14 @@ class BrowserHost(
         web.setBackgroundColor(BACKGROUND_COLOR)
 
         try {
-            CookieManager.getInstance().setAcceptThirdPartyCookies(web, settingsPlan.allowThirdPartyCookies)
+            // First-party cookies are what an anti-bot guard (DDoS-Guard and
+            // friends) relies on: it sets its clearance cookie, then serves
+            // the real page once the browser sends it back. Accept them
+            // explicitly rather than trusting a provider default, and accept
+            // third-party ones per policy — which is every profile now.
+            val cookies = CookieManager.getInstance()
+            cookies.setAcceptCookie(true)
+            cookies.setAcceptThirdPartyCookies(web, settingsPlan.allowThirdPartyCookies)
         } catch (t: Throwable) {
             // Ignore: cookie policy is a preference, not a requirement.
         }
@@ -382,6 +466,51 @@ class BrowserHost(
             )
         }
 
+        /**
+         * A 4xx/5xx main-frame response still renders (an anti-bot challenge
+         * page is usually a 403 with a body), so this is not an error state —
+         * but it is exactly the fact needed to tell "the site refused us"
+         * from "the page broke", so it is written down.
+         */
+        override fun onReceivedHttpError(
+            view: WebView,
+            request: WebResourceRequest,
+            errorResponse: WebResourceResponse,
+        ) {
+            if (!request.isForMainFrame) return
+            val status = errorResponse.statusCode
+            if (status >= 400) {
+                onLoadError?.invoke(
+                    request.url?.toString().orEmpty(),
+                    "the site answered HTTP $status",
+                )
+            }
+        }
+
+        /**
+         * The render process behind the page was killed — OOM on a small TV
+         * is the usual reason. Without this override the dead WebView keeps
+         * showing a black screen; with it, Leo rebuilds the WebView and
+         * reloads the page, and the death is recorded for Diagnostics.
+         */
+        override fun onRenderProcessGone(
+            view: WebView,
+            detail: WebViewClient.RenderProcessGoneDetail,
+        ): Boolean {
+            onLoadError?.invoke(
+                view.url.orEmpty(),
+                if (detail.didCrash()) {
+                    "the page renderer crashed — reopening the page"
+                } else {
+                    "the page renderer was closed by the system — reopening the page"
+                },
+            )
+            recreateAfterRendererGone(view)
+            // True: we have taken responsibility for the dead view and
+            // destroyed it, which is what the contract asks for.
+            return true
+        }
+
         override fun shouldOverrideUrlLoading(
             view: WebView,
             request: WebResourceRequest,
@@ -409,6 +538,22 @@ class BrowserHost(
          * run EME and talk to the DRM module. Camera, microphone and sensors
          * are refused, always.
          */
+        /**
+         * Page JavaScript errors, recorded for Diagnostics.
+         *
+         * This is how a blank page explains itself: on an old engine the app
+         * script throws on startup (a missing builtin is the classic case)
+         * and the DOM stays empty. Without this callback that failure is
+         * invisible from the couch; with it, Diagnostics names the error.
+         */
+        override fun onConsoleMessage(message: ConsoleMessage?): Boolean {
+            if (message != null && message.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                val source = message.sourceId().orEmpty().substringAfterLast('/')
+                noteJsError("${message.message()} ($source:${message.lineNumber()})")
+            }
+            return true
+        }
+
         override fun onPermissionRequest(request: PermissionRequest) {
             val wanted = request.resources.filter {
                 it == PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID
@@ -553,5 +698,11 @@ class BrowserHost(
 
         /** How long a throwaway pop-up is allowed to live, in milliseconds. */
         const val POPUP_LIFETIME_MILLIS = 300L
+
+        /** The same JavaScript error is written down at most this often. */
+        const val JS_ERROR_REPEAT_MILLIS = 30_000L
+
+        /** Minimum gap between automatic WebView rebuilds after a renderer death. */
+        const val RENDERER_RECREATE_GUARD_MILLIS = 10_000L
     }
 }

@@ -36,6 +36,15 @@ object Diagnostics {
             appendLine("               Leo can play direct media links only")
         } else {
             appendLine("Web browser : OK ($provider ${report.webViewVersion ?: ""})".trim())
+            val major = report.webViewVersion?.substringBefore('.')?.toIntOrNull()
+            if (major != null && major < MIN_MODERN_WEBVIEW_MAJOR) {
+                appendLine(
+                    "               TOO OLD for many modern sites (version $major, needs $MIN_MODERN_WEBVIEW_MAJOR+)",
+                )
+                appendLine(
+                    "               update Android System WebView or Chrome, then reopen Leo",
+                )
+            }
         }
 
         appendLine(

@@ -55,12 +55,16 @@ class WebPolicyTest {
     }
 
     @Test
-    fun `third party cookies are on except on the most conservative profile`() {
+    fun `third party cookies are on for every profile`() {
         // The player usually lives in another domain's frame and keeps its
-        // session in a third-party cookie.
+        // session in a third-party cookie, and anti-bot guards set a
+        // clearance cookie the same way. A cookie costs bytes, not RAM, so
+        // no profile — not even Conservative — turns them off: on the
+        // developer's TV that was a blank page.
         assertTrue(SettingsPolicy.plan(DeviceProfile.BALANCED).allowThirdPartyCookies)
         assertTrue(SettingsPolicy.plan(DeviceProfile.TURBO).allowThirdPartyCookies)
-        assertFalse(SettingsPolicy.plan(DeviceProfile.CONSERVATIVE).allowThirdPartyCookies)
+        assertTrue(SettingsPolicy.plan(DeviceProfile.CONSERVATIVE).allowThirdPartyCookies)
+        assertTrue(DeviceProfile.CONSERVATIVE.allowsThirdPartyCookies)
     }
 
     @Test
