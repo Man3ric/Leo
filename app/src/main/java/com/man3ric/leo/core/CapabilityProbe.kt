@@ -2,7 +2,7 @@ package com.man3ric.leo.core
 
 import android.app.ActivityManager
 import android.content.Context
-import android.media.MediaCodecInfo
+import android.hardware.display.DisplayManager
 import android.media.MediaCodecList
 import android.media.MediaDrm
 import android.os.Build
@@ -24,36 +24,71 @@ object CapabilityProbe {
 
     fun probe(context: Context, display: Display? = null): CapabilityReport {
         val appContext = context.applicationContext
-        val activityManager = appContext.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-        val memoryInfo = ActivityManager.MemoryInfo().also { activityManager.getMemoryInfo(it) }
+        val activityManager = safe(null) {
+            appContext.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        }
+        val memoryInfo = safe(null) {
+            activityManager?.let { manager ->
+                ActivityManager.MemoryInfo().also { manager.getMemoryInfo(it) }
+            }
+        }
 
         val metrics = DisplayMetrics()
-        val resolvedDisplay = display ?: appContext.display
-        resolvedDisplay?.getRealMetrics(metrics)
+        val resolvedDisplay = display ?: defaultDisplay(appContext)
+        safe(Unit) {
+            resolvedDisplay?.getRealMetrics(metrics)
+            Unit
+        }
 
         return CapabilityReport(
-            deviceModel = Build.MODEL ?: "unknown",
-            manufacturer = Build.MANUFACTURER ?: "unknown",
-            androidRelease = Build.VERSION.RELEASE ?: "unknown",
+            deviceModel = safe("unknown") { Build.MODEL ?: "unknown" },
+            manufacturer = safe("unknown") { Build.MANUFULER ?: "unknown" },
+            androidRelease = safe("unknown") { Build.VERSION.RELEASE ?: "unknown" },
             sdkInt = Build.VERSION.SDK_INT,
-            webViewPackage = webViewPackage(),
-            webViewVersion = webViewVersion(),
-            webViewFeatures = webViewFeatures(),
-            widevineSecurityLevel = widevineProperty("securityLevel"),
-            widevineHdcpLevel = widevineProperty("hdcpLevel"),
-            videoCodecs = videoCodecs(),
-            audioCodecs = audioCodecs(),
+            webViewPackage = safe(null) { webViewPackage() },
+            webViewVersion = safe(null) { webViewVersion() },
+            webViewFeatures = safe(emptyMap()) { webViewFeatures() },
+            widevineSecurityLevel = safe(null) { widevineProperty("securityLevel") },
+            widevineHdcpLevel = safe(null) { widevineProperty("hdcpLevel") },
+            videoCodecs = safe(emptyList()) { videoCodecs() },
+            audioCodecs = safe(emptyList()) { audioCodecs() },
             mediaTypeSupport = emptyMap(),
-            totalRamBytes = memoryInfo.totalMem,
-            availableRamBytes = memoryInfo.availMem,
-            memoryClassMb = activityManager.memoryClass,
-            lowRam = memoryInfo.lowMemory,
+            totalRamBytes = memoryInfo?.totalMem ?: 0L,
+            availableRamBytes = memoryInfo?.availMem ?: 0L,
+            memoryClassMb = activityManager?.memoryClass ?: 0,
+            lowRam = memoryInfo?.lowMemory ?: false,
             panelWidthPx = metrics.widthPixels,
             panelHeightPx = metrics.heightPixels,
             densityDpi = metrics.densityDpi,
-            refreshRateHz = resolvedDisplay?.refreshRate ?: 60f,
-            glEsVersion = glEsVersion(activityManager),
+            refreshRateHz = safe(60f) { resolvedDisplay?.refreshRate ?: 60f },
+            glEsVersion = safe(null) { activityManager?.let { glEsVersion(it) } },
         )
+    }
+
+    /**
+     * The main display, without asking a Context for it.
+     *
+     * `Context.getDisplay()` throws `UnsupportedOperationException` on
+     * Android 11+ when the context is not a *visual* one, and an Application
+     * is not — which killed the whole probe on a real TV. `DisplayManager`
+     * has no such rule, so we go through it instead.
+     */
+    private fun defaultDisplay(context: Context): Display? = safe(null) {
+        val manager = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+        manager.getDisplay(Display.DEFAULT_DISPLAY)
+    }
+
+    /**
+     * Runs one step of the probe and swallows anything it throws.
+     *
+     * The point of the probe is to describe a device we know nothing about.
+     * One unsupported API call must not turn the report into an error
+     * message — the report is more useful than the exception.
+     */
+    private fun <T> safe(fallback: T, block: () -> T): T = try {
+        block()
+    } catch (t: Throwable) {
+        fallback
     }
 
     /**

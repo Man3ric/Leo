@@ -23,7 +23,16 @@ enum class DeviceProfile(val id: String, val label: String) {
 
     val persistsSiteData: Boolean get() = this != CONSERVATIVE
 
-    val allowsThirdPartyCookies: Boolean get() = false
+    /**
+     * Third-party cookies.
+     *
+     * On for every profile except the most conservative one. Many streaming
+     * sites play their video inside a frame served by another domain, and
+     * that frame keeps its session in a third-party cookie: block those and
+     * the player shows nothing at all. A cookie is a few dozen bytes; a
+     * broken player is the whole evening.
+     */
+    val allowsThirdPartyCookies: Boolean get() = this != CONSERVATIVE
 
     val preloadsNextSite: Boolean get() = this == TURBO
 

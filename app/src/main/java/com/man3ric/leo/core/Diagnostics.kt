@@ -61,12 +61,16 @@ object Diagnostics {
         else -> "DRM sites will not play"
     }
 
-    /** The full report. */
+    /** The full report: the plain-English summary, then the detail. */
     fun format(report: CapabilityReport): String = buildString {
         line("SUMMARY")
         append(summary(report))
         append('\n')
+        append(details(report))
+    }
 
+    /** The technical half of the report, without the summary. */
+    fun details(report: CapabilityReport): String = buildString {
         line("DEVICE")
         kv("model", "${report.manufacturer} ${report.deviceModel}")
         kv("android", "${report.androidRelease} (API ${report.sdkInt})")

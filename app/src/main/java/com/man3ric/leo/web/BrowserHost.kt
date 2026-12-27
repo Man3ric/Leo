@@ -5,6 +5,8 @@ import android.app.Activity
 import android.content.pm.ApplicationInfo
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.net.Uri
+import android.os.Message
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -77,6 +79,15 @@ class BrowserHost(
      */
     var onDownload: ((url: String, userAgent: String, contentDisposition: String, mimeType: String, length: Long) -> Unit)? =
         null
+
+    /**
+     * Called when the page itself fails to load.
+     *
+     * A blank page with no explanation is the hardest kind of bug to report
+     * from a couch, so the reason is passed on and written down where the
+     * Diagnostics screen can show it.
+     */
+    var onLoadError: ((url: String, description: String) -> Unit)? = null
 
     /**
      * Creates and configures the WebView. Call once per Activity.
@@ -251,7 +262,10 @@ class BrowserHost(
         s.mixedContentMode = if (settingsPlan.mixedContentNeverAllow) {
             WebSettings.MIXED_CONTENT_NEVER_ALLOW
         } else {
-            WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            // Chrome's own default: an http resource inside an https page is
+            // allowed. Free streaming sites serve their video this way, and
+            // refusing it leaves a black rectangle where the film should be.
+            WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
         }
         s.cacheMode = when (settingsPlan.cacheMode) {
             CacheMode.DEFAULT -> WebSettings.LOAD_DEFAULT
@@ -360,7 +374,12 @@ class BrowserHost(
             request: WebResourceRequest,
             error: WebResourceError,
         ) {
-            if (request.isForMainFrame) listener.onStateChanged(State.ERROR)
+            if (!request.isForMainFrame) return
+            listener.onStateChanged(State.ERROR)
+            onLoadError?.invoke(
+                request.url?.toString().orEmpty(),
+                "error ${error.errorCode} ${error.description?.toString().orEmpty()}",
+            )
         }
 
         override fun shouldOverrideUrlLoading(
@@ -368,8 +387,16 @@ class BrowserHost(
             request: WebResourceRequest,
         ): Boolean {
             val scheme = request.url?.scheme?.lowercase() ?: return false
-            // Let http(s) through; refuse intent://, market://, file:// and friends.
-            return scheme != "http" && scheme != "https"
+            // http and https are the web. `about:blank` is what a pop-up
+            // starts life as, and `blob:` is what a MediaSource player
+            // streams from — refusing either leaves a blank page.
+            if (scheme == "http" || scheme == "https" ||
+                scheme == "about" || scheme == "blob"
+            ) {
+                return false
+            }
+            // intent://, market://, file://, javascript:, data: and friends.
+            return true
         }
     }
 
@@ -400,6 +427,59 @@ class BrowserHost(
         override fun onReceivedTitle(view: WebView, title: String?) {
             pageTitle = title.orEmpty()
             listener.onTitle(pageTitle)
+        }
+
+        /**
+         * A pop-up window.
+         *
+         * A lot of streaming sites open their player with `window.open()`.
+         * With pop-ups refused, the script gets nothing back and the user
+         * gets a blank page — which is exactly the symptom we were chasing.
+         *
+         * Leo keeps exactly one WebView, so the pop-up's first real
+         * navigation is moved into the WebView the user is already looking
+         * at, and the throwaway window is destroyed.
+         */
+        override fun onCreateWindow(
+            view: WebView,
+            isDialog: Boolean,
+            isUserGesture: Boolean,
+            resultMsg: Message,
+        ): Boolean {
+            return try {
+                val popup = WebView(activity)
+                popup.settings.javaScriptEnabled = true
+                popup.settings.domStorageEnabled = true
+                popup.settings.mediaPlaybackRequiresUserGesture = plan.mediaPlaybackRequiresUserGesture
+                popup.settings.allowFileAccess = false
+                popup.settings.allowContentAccess = false
+                try {
+                    CookieManager.getInstance()
+                        .setAcceptThirdPartyCookies(popup, plan.allowThirdPartyCookies)
+                } catch (t: Throwable) {
+                    // Cookie policy is a preference, not a requirement.
+                }
+                popup.webViewClient = object : WebViewClient() {
+                    override fun onPageStarted(v: WebView, url: String, favicon: Bitmap?) {
+                        if (url.isBlank() || url == "about:blank") return
+                        v.stopLoading()
+                        val scheme = runCatching { Uri.parse(url).scheme?.lowercase() }
+                            .getOrNull()
+                        if (scheme != "http" && scheme != "https") {
+                            // Not something the browser should follow.
+                            destroyLater(v)
+                            return
+                        }
+                        destroyLater(v)
+                        view.loadUrl(url)
+                    }
+                }
+                (resultMsg.obj as WebView.WebViewTransport).webView = popup
+                resultMsg.sendToTarget()
+                true
+            } catch (t: Throwable) {
+                false
+            }
         }
 
         /**
@@ -447,10 +527,31 @@ class BrowserHost(
         }
     }
 
-    /** Used while tearing down, so Chromium never calls back into a dead view. */
+        /** Used while tearing down, so Chromium never calls back into a dead view. */
     private class NoopWebChromeClient : WebChromeClient()
+
+    /**
+     * Destroys a throwaway pop-up WebView.
+     *
+     * The framework still owns the pop-up for a moment after the callback
+     * returns, so the destroy is delayed: doing it inline can take Chromium
+     * down with it.
+     */
+    private fun destroyLater(popup: WebView) {
+        activity.window.decorView.postDelayed({
+            try {
+                popup.stopLoading()
+                popup.destroy()
+            } catch (t: Throwable) {
+                // A pop-up that will not die is not fatal.
+            }
+        }, POPUP_LIFETIME_MILLIS)
+    }
 
     private companion object {
         val BACKGROUND_COLOR: Int = Color.parseColor("#0A0C10")
+
+        /** How long a throwaway pop-up is allowed to live, in milliseconds. */
+        const val POPUP_LIFETIME_MILLIS = 300L
     }
 }

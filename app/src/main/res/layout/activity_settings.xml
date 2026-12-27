@@ -87,6 +87,55 @@
         android:textColor="@color/leo_text"
         android:textSize="@dimen/text_body" />
 
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/space_lg"
+        android:text="@string/settings_layout"
+        android:textColor="@color/leo_text_dim"
+        android:textSize="@dimen/text_body" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/space_sm"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/button_layout_tv"
+            android:layout_width="0dp"
+            android:layout_height="@dimen/button_min_height"
+            android:layout_weight="1"
+            android:layout_marginEnd="@dimen/space_sm"
+            android:background="@drawable/bg_button"
+            android:focusable="true"
+            android:text="@string/settings_layout_tv"
+            android:textColor="@color/leo_text"
+            android:textSize="@dimen/text_mono" />
+
+        <Button
+            android:id="@+id/button_layout_desktop"
+            android:layout_width="0dp"
+            android:layout_height="@dimen/button_min_height"
+            android:layout_weight="1"
+            android:background="@drawable/bg_button"
+            android:focusable="true"
+            android:text="@string/settings_layout_desktop"
+            android:textColor="@color/leo_text"
+            android:textSize="@dimen/text_mono" />
+    </LinearLayout>
+
+    <Button
+        android:id="@+id/button_toggle_safe_browsing"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/button_min_height"
+        android:layout_marginTop="@dimen/space_lg"
+        android:background="@drawable/bg_button"
+        android:focusable="true"
+        android:text="@string/settings_safe_browsing_on"
+        android:textColor="@color/leo_text"
+        android:textSize="@dimen/text_body" />
+
     <View
         android:layout_width="match_parent"
         android:layout_height="0dp"

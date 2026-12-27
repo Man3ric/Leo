@@ -92,6 +92,18 @@ class SitesActivity : ComponentActivity() {
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
         )
 
+        // The home site is pinned: it is the app's front door, so it is not
+        // offered for removal.
+        if (site.url == SiteStore.homeSite().url) {
+            val pinned = TextView(this).apply {
+                text = getString(R.string.sites_pinned)
+                setTextColor(Color.parseColor("#4ADE80"))
+                textSize = 15f
+            }
+            row.addView(pinned)
+            return row
+        }
+
         val remove = Button(this).apply {
             text = getString(R.string.sites_remove)
             setTextColor(Color.parseColor("#F3F5F9"))

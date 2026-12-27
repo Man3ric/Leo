@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -26,12 +27,14 @@ import com.man3ric.leo.core.DeviceProfile
 import com.man3ric.leo.core.PrefStore
 import com.man3ric.leo.core.ProfileSelector
 import com.man3ric.leo.core.SiteStore
+import com.man3ric.leo.core.SubmitGuard
 import com.man3ric.leo.core.UrlNormalizer
 import com.man3ric.leo.core.leoApplication
 import com.man3ric.leo.core.leoPrefs
 import com.man3ric.leo.web.BrowserHost
 import com.man3ric.leo.web.SettingsPolicy
 import com.man3ric.leo.web.Shim
+import com.man3ric.leo.web.SiteProfile
 
 /**
  * The browser itself: one WebView, a URL field, and the handful of buttons a
@@ -51,6 +54,9 @@ class BrowserActivity : ComponentActivity() {
 
     /** What the device probe found, kept for the Home button's summary line. */
     private var report: CapabilityReport? = null
+
+    /** Guards against an on-screen keyboard sending ENTER twice. */
+    private val submitGuard = SubmitGuard()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -72,7 +78,9 @@ class BrowserActivity : ComponentActivity() {
         val plan = SettingsPolicy.plan(
             profile = profile,
             providerVersion = CapabilityProbe.webViewVersion(),
+            siteProfile = if (prefs.desktopLayout) SiteProfile.DESKTOP else SiteProfile.TV_TUNED,
             blockAds = prefs.blockAds,
+            safeBrowsing = prefs.safeBrowsing,
         )
 
         host = BrowserHost(this, prefs, listener)
@@ -97,23 +105,47 @@ class BrowserActivity : ComponentActivity() {
         }
         host.attach(webContainer)
         app?.registerHost(host)
+
         host.onDownload = { url, userAgent, contentDisposition, mimeType, _ ->
             startDownload(url, userAgent, contentDisposition, mimeType)
+        }
+        // A page that will not load is the single most common problem on an
+        // unknown TV, so the reason is written where Diagnostics can show it.
+        host.onLoadError = { url, reason ->
+            prefs.recordFailure("could not load $url — $reason")
         }
 
         wireToolbar()
         wireBack()
 
-        val startUrl = intent?.getStringExtra(EXTRA_URL)
-        if (!startUrl.isNullOrBlank()) {
-            host.loadUrl(startUrl)
-        } else {
-            goHome()
+        openInitial()
+    }
+
+    /** What the browser shows when it opens: a site, or the tile page. */
+    private fun openInitial() {
+        val url = intent?.getStringExtra(EXTRA_URL)
+        when {
+            !url.isNullOrBlank() -> host.loadUrl(url)
+            intent?.getBooleanExtra(EXTRA_START_PAGE, false) == true -> showStartPage()
+            // The default homepage is the home site. This is the app's whole
+            // reason to exist on this TV.
+            else -> host.loadUrl(SiteStore.homeSite().url)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val url = intent.getStringExtra(EXTRA_URL)
+        if (!url.isNullOrBlank()) {
+            host.loadUrl(url)
+        } else if (intent.getBooleanExtra(EXTRA_START_PAGE, false)) {
+            showStartPage()
         }
     }
 
     /** The start page: the user's tiles, and one line about this device. */
-    private fun goHome() {
+    private fun showStartPage() {
         host.loadStartPage(
             sites = SiteStore(prefs).sites(),
             summary = deviceSummary(report),
@@ -142,7 +174,13 @@ class BrowserActivity : ComponentActivity() {
         findViewById<Button>(R.id.button_forward).setOnClickListener { host.goForward() }
         findViewById<Button>(R.id.button_reload).setOnClickListener { host.reload() }
         findViewById<Button>(R.id.button_go).setOnClickListener { submitUrl() }
-        findViewById<Button>(R.id.button_home).setOnClickListener { goHome() }
+        findViewById<Button>(R.id.button_home).setOnClickListener {
+            host.loadUrl(SiteStore.homeSite().url)
+        }
+        findViewById<Button>(R.id.button_sites).setOnClickListener { showStartPage() }
+        findViewById<Button>(R.id.button_menu).setOnClickListener {
+            startActivity(Intent(this, PortalActivity::class.java))
+        }
         findViewById<Button>(R.id.button_bookmarks).setOnClickListener {
             startActivity(Intent(this, BookmarksActivity::class.java))
         }
@@ -152,6 +190,20 @@ class BrowserActivity : ComponentActivity() {
         urlField.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
                 submitUrl()
+                true
+            } else {
+                false
+            }
+        }
+
+        // A TV's on-screen keyboard often sends ENTER as a key event rather
+        // than as an editor action, so both are handled. Without this the
+        // user has to move the focus to the Go button by hand.
+        urlField.setOnKeyListener { _, keyCode, event ->
+            if (keyCode == KeyEvent.KEYCODE_ENTER) {
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    submitUrl()
+                }
                 true
             } else {
                 false
@@ -203,8 +255,7 @@ class BrowserActivity : ComponentActivity() {
         mimeType: String,
     ) {
         try {
-            val uri = Uri.parse(url)
-            val request = DownloadManager.Request(uri)
+            val request = DownloadManager.Request(Uri.parse(url))
             request.setMimeType(mimeType)
             if (userAgent.isNotBlank()) {
                 request.addRequestHeader("User-Agent", userAgent)
@@ -236,8 +287,18 @@ class BrowserActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Loads whatever is in the URL field.
+     *
+     * The field takes a URL or a search, so the user never has to know the
+     * difference. Both the on-screen keyboard's ENTER and the Go button come
+     * through here.
+     */
     private fun submitUrl() {
         val target = UrlNormalizer.normalize(urlField.text?.toString().orEmpty()) ?: return
+        // An on-screen keyboard can deliver ENTER as a key event *and* as an
+        // editor action. Loading twice would restart the page under the user.
+        if (!submitGuard.shouldSubmit(target, SystemClock.elapsedRealtime())) return
         urlField.setText(target)
         host.loadUrl(target)
     }
@@ -326,5 +387,8 @@ class BrowserActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_URL = "url"
+
+        /** Show the tile page instead of the default homepage. */
+        const val EXTRA_START_PAGE = "start_page"
     }
 }

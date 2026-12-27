@@ -44,18 +44,19 @@ If the TV has no file manager at all, open the APK from the **Downloads** app
 Turn the TV on. Leo should appear in the **app row** on the home screen (and, if your
 TV shows a full app list, under "Apps" / "Leo").
 
-Press **OK** on Leo. You get a small home screen with six buttons:
+Press **OK** on Leo. You get a home screen with one big tile and six buttons:
 
 | Button | What to check |
 |---|---|
-| **Browse** | Opens the browser with a grid of site tiles. Move with the D-pad, press **OK** on a tile. This proves the WebView works on your TV. |
-| **My sites** | The tiles on the start page. **Add** your own sites here (name + address) and **Remove** the ones you do not want. Nothing you add leaves the TV. |
+| **Cinejoy** | The big tile at the top. Press **OK** and it should open Cinejoy. This is the site's default homepage, so it is also what **Browse** opens. |
+| **Browse** | Opens the browser straight on Cinejoy. |
+| **My sites** | The tiles on the start page. **Add** your own sites here (name + address) and **Remove** the ones you do not want. Cinejoy is marked **Pinned**: it stays at the top and cannot be removed. |
 | **History** | Pages you have visited. Select one to reopen it. |
 | **Bookmarks** | Pages you saved. Save one from the browser with the **Save** button, then find it here. |
-| **Settings** | Choose a performance profile (Auto / Conservative / Balanced / Turbo) and toggle ad blocking. |
+| **Settings** | Choose a performance profile, toggle ad blocking, pick the **site layout** (TV/mobile or Desktop), and turn **safety checks** off. |
 | **Diagnostics** | Prints what Leo found out about the TV. **Photograph this screen** — that is the most valuable thing you can send me. |
 
-Every one of those six buttons must open a screen. If any of them closes the app
+Every one of those buttons must open a screen. If any of them closes the app
 or flashes and returns to the TV home screen, that is a crash — jump to
 [section 5](#5-if-something-goes-wrong-on-the-tv), which now has a way to show me
 exactly what went wrong.
@@ -63,15 +64,35 @@ exactly what went wrong.
 While you are in the browser there are two bars:
 
 - The top bar has **Back**, **Forward**, **Reload**, a URL field and **Go**.
-- The second bar has **Home** (back to your tiles), **Save** (saves the page
-  you are on — it then reads **Saved**), **Bookmarks** and **Downloads**.
+- The second bar has **Home** (the default homepage), **Sites** (all your tiles
+  as a grid), **Menu** (back to the home screen), **Save** (saves the page you
+  are on — it then reads **Saved**), **Bookmarks** and **Downloads**.
 
 To type a URL, press **OK** on the URL field and use the TV's own keyboard.
+**Pressing ENTER on the keyboard should load the page** — if it does nothing,
+that is a bug and I want to know.
+
 Press **BACK** to go back a page.
+
+### If Cinejoy is still a blank page
+
+Work down this list — the first one is the most likely:
+
+1. **Menu → Settings → Safety checks → off**, then open Cinejoy again.
+   Google sometimes flags a whole streaming domain, and when it does Leo
+   shows the warning page instead of the site. It looks like a broken
+   browser, so this is worth trying first.
+2. **Menu → Settings → Site layout → Desktop**, then open Cinejoy again.
+   Some services only ship a desktop player.
+3. Open **Diagnostics** and photograph the top of the screen. If the report
+   says the page could not be loaded, the reason is printed at the top under
+   "Last failure" — that is exactly what I need.
 
 ### The photograph that helps most
 
-Open **Diagnostics** and take one photo of the screen. The top block is plain English:
+Open **Diagnostics** and take one photo of the screen. The report is long, so
+**press the down arrow on the remote to scroll** — the top block is the one
+that matters, and it is plain English:
 
 ```
 SUMMARY
@@ -112,7 +133,7 @@ verified on your hardware first:
 | Not yet | Planned for |
 |---|---|
 | A separate **Search** button (the URL field already searches) | M1 |
-| A download list inside Leo (downloads go to the TV's own Downloads folder) | M2 |
+| A downloads list inside Leo (downloads go to the TV's own Downloads folder) | M2 |
 | Fullscreen video polish, subtitles, resume position | M2 |
 | The native player for direct `.m3u8` / `.mpd` links | M2 |
 | "Continue watching" and the real portal | M4 |

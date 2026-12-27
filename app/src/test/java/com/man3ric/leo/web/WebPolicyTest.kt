@@ -14,24 +14,53 @@ class WebPolicyTest {
         assertFalse(plan.allowFileAccess)
         assertFalse(plan.allowContentAccess)
         assertFalse(plan.geolocationEnabled)
-        assertFalse(plan.javaScriptCanOpenWindowsAutomatically)
-        assertFalse(plan.supportMultipleWindows)
         assertFalse(plan.supportsZoom)
     }
 
     @Test
-    fun `autoplay stays off and safe browsing stays on`() {
+    fun `pop ups are allowed, because that is how players open`() {
+        // A site that opens its player with window.open() shows nothing at
+        // all when pop-ups are refused. Leo folds the pop-up back into the
+        // one WebView it keeps.
         val plan = SettingsPolicy.plan(DeviceProfile.BALANCED)
-        assertTrue(plan.mediaPlaybackRequiresUserGesture)
-        assertTrue(plan.safeBrowsingEnabled)
-        assertTrue(plan.mixedContentNeverAllow)
+        assertTrue(plan.supportMultipleWindows)
+        assertTrue(plan.javaScriptCanOpenWindowsAutomatically)
     }
 
     @Test
-    fun `third party cookies are off for every profile`() {
-        DeviceProfile.entries.forEach { profile ->
-            assertFalse(SettingsPolicy.plan(profile).allowThirdPartyCookies)
-        }
+    fun `safe browsing stays on by default and autoplay is allowed on a tv`() {
+        // A player that opens in a pop-up has no user gesture of its own,
+        // so the film would never start.
+        assertTrue(SettingsPolicy.plan(DeviceProfile.BALANCED).safeBrowsingEnabled)
+        assertFalse(SettingsPolicy.plan(DeviceProfile.BALANCED).mediaPlaybackRequiresUserGesture)
+        assertFalse(SettingsPolicy.plan(DeviceProfile.TURBO).mediaPlaybackRequiresUserGesture)
+        // The Conservative profile keeps the gesture requirement.
+        assertTrue(SettingsPolicy.plan(DeviceProfile.CONSERVATIVE).mediaPlaybackRequiresUserGesture)
+    }
+
+    @Test
+    fun `safe browsing can be turned off for a site that gets flagged`() {
+        // Safe Browsing judges a whole domain. A free streaming service with
+        // a poor reputation gets its whole site blocked, which looks to the
+        // user exactly like a broken browser.
+        assertFalse(
+            SettingsPolicy.plan(DeviceProfile.BALANCED, safeBrowsing = false).safeBrowsingEnabled,
+        )
+    }
+
+    @Test
+    fun `mixed content is allowed, because a blocked player is a black box`() {
+        assertFalse(SettingsPolicy.plan(DeviceProfile.BALANCED).mixedContentNeverAllow)
+        assertFalse(SettingsPolicy.plan(DeviceProfile.CONSERVATIVE).mixedContentNeverAllow)
+    }
+
+    @Test
+    fun `third party cookies are on except on the most conservative profile`() {
+        // The player usually lives in another domain's frame and keeps its
+        // session in a third-party cookie.
+        assertTrue(SettingsPolicy.plan(DeviceProfile.BALANCED).allowThirdPartyCookies)
+        assertTrue(SettingsPolicy.plan(DeviceProfile.TURBO).allowThirdPartyCookies)
+        assertFalse(SettingsPolicy.plan(DeviceProfile.CONSERVATIVE).allowThirdPartyCookies)
     }
 
     @Test

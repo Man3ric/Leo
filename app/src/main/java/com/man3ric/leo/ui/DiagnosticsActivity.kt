@@ -7,12 +7,15 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.KeyEvent
 import android.widget.Button
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import com.man3ric.leo.R
 import com.man3ric.leo.core.CapabilityProbe
+import com.man3ric.leo.core.CapabilityReport
 import com.man3ric.leo.core.Diagnostics
 import com.man3ric.leo.core.leoPrefs
 import com.man3ric.leo.web.MediaTypeProbe
@@ -25,10 +28,17 @@ import java.util.concurrent.Executors
  * us the WebView provider, the decoders, the Widevine level and the memory
  * situation. It ships in the first milestone on purpose — every assumption
  * in Leo's plan is a guess until a real device answers it.
+ *
+ * The report is long and the screen is a remote control, so two things matter:
+ * the plain-English summary sits at the very top where it can be read without
+ * scrolling, and the D-pad scrolls the rest. A `ScrollView` on its own does
+ * not scroll with a D-pad — nothing inside it is focusable — so the scroll is
+ * driven by hand here.
  */
 class DiagnosticsActivity : ComponentActivity() {
 
     private lateinit var reportText: TextView
+    private lateinit var scrollView: ScrollView
     private val executor = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
 
@@ -37,6 +47,7 @@ class DiagnosticsActivity : ComponentActivity() {
         setContentView(R.layout.activity_diagnostics)
 
         reportText = findViewById(R.id.text_report)
+        scrollView = findViewById(R.id.scroll_report)
 
         findViewById<Button>(R.id.button_refresh).setOnClickListener { runProbe() }
         findViewById<Button>(R.id.button_share).setOnClickListener { shareReport() }
@@ -54,21 +65,18 @@ class DiagnosticsActivity : ComponentActivity() {
                 CapabilityProbe.probe(activity)
             } catch (t: Throwable) {
                 main.post {
-                    reportText.text = withFailure(
-                        getString(R.string.diagnostics_failed) + "\n" + t.javaClass.name +
-                            (t.message?.let { ": $it" } ?: ""),
-                    )
+                    reportText.text = compose(null) +
+                        "\n" + getString(R.string.diagnostics_failed) + "\n" +
+                        t.javaClass.name + (t.message?.let { ": $it" } ?: "")
                 }
                 return@execute
             }
             main.post {
-                reportText.text = withFailure(Diagnostics.format(report))
+                reportText.text = compose(report)
                 // The media type probe needs a live WebView, so it runs here.
                 MediaTypeProbe.probe(activity) { support ->
                     main.post {
-                        reportText.text = withFailure(
-                            Diagnostics.format(report.copy(mediaTypeSupport = support)),
-                        )
+                        reportText.text = compose(report.copy(mediaTypeSupport = support))
                     }
                 }
             }
@@ -76,20 +84,31 @@ class DiagnosticsActivity : ComponentActivity() {
     }
 
     /**
-     * Puts the last crash, if there was one, at the top of the report.
+     * The text on screen: summary first, then the last failure, then detail.
      *
-     * This is the screen the user is told to photograph, so the one thing we
-     * most want to see has to be on it.
+     * The summary is what a person can read off a TV screen in a photograph
+     * and understand, so it must never be pushed off the bottom by a stack
+     * trace.
      */
-    private fun withFailure(report: String): String {
+    private fun compose(report: CapabilityReport?): String {
+        val builder = StringBuilder()
+        if (report != null) {
+            builder.append(Diagnostics.summary(report)).append('\n')
+        }
         val failure = try {
             leoPrefs().lastFailure()
         } catch (t: Throwable) {
             null
         }
-        if (failure.isNullOrBlank()) return report
-        return getString(R.string.diagnostics_last_failure) + "\n" +
-            failure + "\n\n" + report
+        if (!failure.isNullOrBlank()) {
+            builder.append('\n')
+                .append(getString(R.string.diagnostics_last_failure)).append('\n')
+                .append(failure).append('\n')
+        }
+        if (report != null) {
+            builder.append('\n').append(Diagnostics.details(report))
+        }
+        return builder.toString()
     }
 
     private fun shareReport() {
@@ -112,6 +131,43 @@ class DiagnosticsActivity : ComponentActivity() {
         } catch (t: Throwable) {
             // The report is on screen anyway.
         }
+    }
+
+    /**
+     * Makes the D-pad scroll the report.
+     *
+     * A `ScrollView` scrolls when a focused child moves, and the report is a
+     * single `TextView` — nothing to move. So the up and down keys scroll it
+     * by hand while the report has focus, and the focus moves on to the
+     * buttons once the report is at the end.
+     */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && reportHasFocus()) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (scrollView.canScrollVertically(1)) {
+                        scrollView.scrollBy(0, scrollStep())
+                        return true
+                    }
+                }
+
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (scrollView.canScrollVertically(-1)) {
+                        scrollView.scrollBy(0, -scrollStep())
+                        return true
+                    }
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun reportHasFocus(): Boolean = reportText.hasFocus()
+
+    /** About a third of the screen per press: enough to read, quick enough. */
+    private fun scrollStep(): Int {
+        val height = scrollView.height
+        return if (height > 0) (height / 3).coerceAtLeast(120) else 240
     }
 
     override fun onDestroy() {

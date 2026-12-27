@@ -1,11 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Cleartext HTTP is blocked. Streaming sites are HTTPS; anything that is not
-  is either broken or hostile. The browser surfaces a clear error instead of
-  silently failing.
+  Cleartext HTTP is allowed.
+
+  This was originally blocked, on the reasonable-sounding grounds that
+  streaming sites are HTTPS. They are not, or not entirely: plenty of them
+  serve the page over https and the video over http, and the DRM-free player
+  frameworks they use are even worse. Refusing cleartext left the user with
+  a blank page and no way to tell why.
+
+  The trade is explicit: a browser that can reach an http-only host is also
+  a browser that can be reached by a hostile one. For a device on a home
+  network, watching the film wins. The system trust store is still used for
+  every https connection, so certificates are still verified.
 -->
 <network-security-config>
-    <base-config cleartextTrafficPermitted="false">
+    <base-config cleartextTrafficPermitted="true">
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>

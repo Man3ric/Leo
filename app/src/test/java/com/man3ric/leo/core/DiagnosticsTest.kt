@@ -1,5 +1,6 @@
 package com.man3ric.leo.core
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -67,5 +68,42 @@ class DiagnosticsTest {
     @Test
     fun `the report lists the profile that was selected`() {
         assertTrue(Diagnostics.format(report()).contains("PROFILE"))
+    }
+
+    @Test
+    fun `the summary is short enough to read from a photograph`() {
+        val summary = Diagnostics.summary(report())
+        // Five lines: browser, video, memory, profile, DRM. The point of the
+        // summary is that a person can read it off a TV from across a room.
+        assertEquals(5, summary.trim().lines().size)
+        assertTrue(summary.contains("Web browser : OK"))
+        assertTrue(summary.contains("1080p hardware decode OK"))
+        assertTrue(summary.contains("L1 (full HD possible)"))
+    }
+
+    @Test
+    fun `the summary says so when there is no webview provider`() {
+        val text = Diagnostics.summary(report().copy(webViewPackage = null, webViewVersion = null))
+        assertTrue(text.contains("MISSING"))
+    }
+
+    @Test
+    fun `the details carry the technical half`() {
+        val details = Diagnostics.details(report())
+        assertTrue(details.contains("WEBVIEW"))
+        assertTrue(details.contains("com.google.android.webview"))
+        assertTrue(details.contains("VIDEO DECODERS"))
+        assertTrue(details.contains("AUDIO DECODERS"))
+        // The summary is not repeated in the details: it is shown separately.
+        assertTrue(!details.contains("Web browser : OK"))
+    }
+
+    @Test
+    fun `the full report has the summary first and the details second`() {
+        val text = Diagnostics.format(report())
+        val summaryAt = text.indexOf("Web browser : OK")
+        val detailsAt = text.indexOf("WEBVIEW")
+        assertTrue(summaryAt > 0)
+        assertTrue(detailsAt > summaryAt)
     }
 }

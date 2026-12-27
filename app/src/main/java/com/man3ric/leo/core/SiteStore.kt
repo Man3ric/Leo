@@ -39,7 +39,13 @@ class SiteStore(
             if (name.isEmpty() || url.isEmpty()) null else SiteEntry(name, url)
         }
 
-        return parsed.ifEmpty { defaultSites() }
+        if (parsed.isEmpty()) return defaultSites()
+
+        // The home site always leads, whatever the user has done to the
+        // list. It is the one they open the app for.
+        val home = homeSite()
+        val rest = parsed.filterNot { it.url == home.url }
+        return listOf(home) + rest
     }
 
     fun setSites(entries: List<SiteEntry>) {
@@ -58,16 +64,21 @@ class SiteStore(
 
     fun removeAt(index: Int) {
         val current = sites().toMutableList()
-        if (index in current.indices) {
-            current.removeAt(index)
-            setSites(current)
-        }
+        if (index !in current.indices) return
+        // The home site is pinned. It is the app's front door, and the user
+        // asked for it to be there every time the app opens.
+        if (current[index].url == homeSite().url) return
+        current.removeAt(index)
+        setSites(current)
     }
 
     fun move(from: Int, to: Int) {
         val current = sites().toMutableList()
         if (from !in current.indices || to !in current.indices) return
         val item = current.removeAt(from)
+        // The home site stays at the top. Moving it would only be undone by
+        // the next read, which looks like a bug to the user.
+        if (item.url == homeSite().url) return
         current.add(to, item)
         setSites(current)
     }
@@ -86,10 +97,26 @@ class SiteStore(
 
     companion object {
         /**
+         * The home site: the one the app opens on, and the tile at the top of
+         * the start page.
+         *
+         * It is pinned. The user can add, remove and reorder everything
+         * else, but this one is always first — it is the reason the app
+         * exists on this TV.
+         */
+        val HOME_SITE: SiteEntry = SiteEntry("Cinejoy", "https://cinejoy.pk")
+
+        /**
+         * The home site, as it appears in the list.
+         */
+        fun homeSite(): SiteEntry = HOME_SITE
+
+        /**
          * The first-run list. Deliberately small: it is a starting point, not
          * an opinion about what the user watches.
          */
         fun defaultSites(): List<SiteEntry> = listOf(
+            HOME_SITE,
             SiteEntry("YouTube", "https://www.youtube.com/tv"),
             SiteEntry("Twitch", "https://www.twitch.tv"),
             SiteEntry("Pluto TV", "https://pluto.tv"),

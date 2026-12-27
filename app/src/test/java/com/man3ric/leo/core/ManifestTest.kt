@@ -160,4 +160,26 @@ class ManifestTest {
                 gradle.contains("applicationId = \"com.man3ric.leo\""),
         )
     }
+
+    @Test
+    fun `cleartext http is allowed so an http-only host still loads`() {
+        // The first build blocked cleartext, and the symptom was a blank
+        // page with nothing to read: plenty of streaming sites serve the
+        // player over http, and refusing it in silence looks like a broken
+        // site rather than a broken browser.
+        assertTrue(
+            "usesCleartextTraffic must be true",
+            manifest.contains("android:usesCleartextTraffic=\"true\""),
+        )
+        val config = moduleFile("src/main/res/xml/network_security_config.xml").readText()
+        assertTrue(
+            "The network security config must permit cleartext",
+            config.contains("cleartextTrafficPermitted=\"true\""),
+        )
+        // ...but the system trust store still has to be the one that decides.
+        assertTrue(
+            "https certificates must still be checked against the system store",
+            config.contains("src=\"system\""),
+        )
+    }
 }

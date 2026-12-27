@@ -23,15 +23,19 @@
         android:textSize="@dimen/text_body" />
 
     <ScrollView
+        android:id="@+id/scroll_report"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_marginTop="@dimen/space_sm"
-        android:layout_weight="1">
+        android:layout_weight="1"
+        android:scrollbars="vertical">
 
         <TextView
             android:id="@+id/text_report"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:focusable="true"
+            android:focusableInTouchMode="true"
             android:fontFamily="monospace"
             android:lineSpacingMultiplier="1.15"
             android:text="@string/diagnostics_running"

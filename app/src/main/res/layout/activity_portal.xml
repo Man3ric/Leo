@@ -35,6 +35,22 @@
             android:textColor="@color/leo_text_dim"
             android:textSize="@dimen/text_body" />
 
+        <!--
+          The home site, at the top and twice the size of everything else.
+          This is the app's front door: one press and the film is loading.
+        -->
+        <Button
+            android:id="@+id/button_home_site"
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/home_tile_height"
+            android:layout_marginTop="@dimen/space_lg"
+            android:background="@drawable/bg_button"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="@string/portal_home_site"
+            android:textColor="@color/leo_text"
+            android:textSize="@dimen/text_display" />
+
         <!-- A single column: the D-pad only has to walk up and down. -->
         <LinearLayout
             android:layout_width="wrap_content"

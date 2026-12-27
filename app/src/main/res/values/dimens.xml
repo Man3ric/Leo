@@ -18,4 +18,5 @@
     <dimen name="button_min_height">64dp</dimen>
     <dimen name="button_min_width">180dp</dimen>
     <dimen name="icon_size">96dp</dimen>
+    <dimen name="home_tile_height">104dp</dimen>
 </resources>

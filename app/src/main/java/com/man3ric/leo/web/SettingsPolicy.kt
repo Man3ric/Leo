@@ -58,6 +58,7 @@ object SettingsPolicy {
         providerVersion: String? = null,
         siteProfile: SiteProfile = SiteProfile.TV_TUNED,
         blockAds: Boolean = true,
+        safeBrowsing: Boolean = true,
     ): WebSettingsPlan = WebSettingsPlan(
         siteProfile = siteProfile,
         userAgent = UserAgent.forProvider(providerVersion, desktop = siteProfile == SiteProfile.DESKTOP),
@@ -67,13 +68,29 @@ object SettingsPolicy {
         allowFileAccess = false,
         allowContentAccess = false,
         geolocationEnabled = false,
-        javaScriptCanOpenWindowsAutomatically = false,
-        supportMultipleWindows = false,
-        // Autoplay costs CPU and, on a metered connection, bandwidth.
-        mediaPlaybackRequiresUserGesture = true,
-        safeBrowsingEnabled = true,
+        // Pop-ups are how a lot of streaming sites open their player. Leo has
+        // exactly one WebView, so the pop-up is folded back into it — see
+        // BrowserHost.onCreateWindow — rather than refused, which would leave
+        // the user staring at a blank page.
+        javaScriptCanOpenWindowsAutomatically = true,
+        supportMultipleWindows = true,
+        // Autoplay. On a phone the gesture requirement stops nuisance audio;
+        // on a TV the job is to play the film, and a player that opens in a
+        // pop-up has no gesture of its own — so the film would never start.
+        // The Conservative profile keeps the gesture requirement, because on
+        // a device that tight the CPU spent decoding is CPU not spent
+        // starting.
+        mediaPlaybackRequiresUserGesture = profile == DeviceProfile.CONSERVATIVE,
+        // Safe Browsing judges a whole domain, and a free streaming service
+        // with a poor reputation gets its whole site blocked — which looks to
+        // the user exactly like a broken browser. The default stays on; the
+        // Settings screen turns it off for that case.
+        safeBrowsingEnabled = safeBrowsing,
         allowThirdPartyCookies = profile.allowsThirdPartyCookies,
-        mixedContentNeverAllow = true,
+        // A player served over http inside an https page is common on free
+        // streaming sites. Refusing it gives a black rectangle where the film
+        // should be, so we behave like Chrome does and allow it.
+        mixedContentNeverAllow = false,
         cacheMode = CacheMode.DEFAULT,
         blockAds = blockAds,
         injectCapabilityShim = true,

@@ -13,7 +13,31 @@ class SiteStoreTest {
     fun `a fresh install starts with the default sites`() {
         val sites = store().sites()
         assertTrue(sites.isNotEmpty())
-        assertEquals("YouTube", sites.first().name)
+        assertEquals("Cinejoy", sites.first().name)
+    }
+
+    @Test
+    fun `the home site is always first`() {
+        val store = store()
+        store.add("Something Else", "https://example.org")
+        assertEquals("Cinejoy", store().sites().first().name)
+    }
+
+    @Test
+    fun `the home site survives a stored list that predates it`() {
+        // An install from before the home site existed has its own list
+        // saved. The home site still has to lead it.
+        stored = "Old Site|https://old.example\nAnother|https://another.example"
+        val sites = store().sites()
+        assertEquals("Cinejoy", sites.first().name)
+        assertTrue(sites.any { it.name == "Old Site" })
+    }
+
+    @Test
+    fun `the home site cannot be removed`() {
+        val store = store()
+        store.removeAt(0)
+        assertEquals("Cinejoy", store().sites().first().name)
     }
 
     @Test
@@ -36,10 +60,11 @@ class SiteStoreTest {
     fun `removing a site takes it out of the list`() {
         val store = store()
         val before = store.sites()
-        store.removeAt(0)
+        val victim = before[1]
+        store.removeAt(1)
         val after = store.sites()
         assertEquals(before.size - 1, after.size)
-        assertTrue(!after.any { it.name == before.first().name })
+        assertTrue(!after.any { it.name == victim.name })
     }
 
     @Test

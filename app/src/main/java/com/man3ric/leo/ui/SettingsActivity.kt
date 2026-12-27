@@ -29,6 +29,9 @@ class SettingsActivity : ComponentActivity() {
         val balancedButton = findViewById<Button>(R.id.button_profile_balanced)
         val turboButton = findViewById<Button>(R.id.button_profile_turbo)
         val blockingButton = findViewById<Button>(R.id.button_toggle_blocking)
+        val tvLayoutButton = findViewById<Button>(R.id.button_layout_tv)
+        val desktopLayoutButton = findViewById<Button>(R.id.button_layout_desktop)
+        val safeBrowsingButton = findViewById<Button>(R.id.button_toggle_safe_browsing)
 
         findViewById<Button>(R.id.button_settings_close).setOnClickListener { finish() }
 
@@ -45,6 +48,12 @@ class SettingsActivity : ComponentActivity() {
             blockingButton.text = getString(
                 if (prefs.blockAds) R.string.settings_block_ads_on
                 else R.string.settings_block_ads_off,
+            )
+            tvLayoutButton.isActivated = !prefs.desktopLayout
+            desktopLayoutButton.isActivated = prefs.desktopLayout
+            safeBrowsingButton.text = getString(
+                if (prefs.safeBrowsing) R.string.settings_safe_browsing_on
+                else R.string.settings_safe_browsing_off,
             )
         }
 
@@ -66,6 +75,18 @@ class SettingsActivity : ComponentActivity() {
         }
         blockingButton.setOnClickListener {
             prefs.blockAds = !prefs.blockAds
+            render()
+        }
+        tvLayoutButton.setOnClickListener {
+            prefs.desktopLayout = false
+            render()
+        }
+        desktopLayoutButton.setOnClickListener {
+            prefs.desktopLayout = true
+            render()
+        }
+        safeBrowsingButton.setOnClickListener {
+            prefs.safeBrowsing = !prefs.safeBrowsing
             render()
         }
 

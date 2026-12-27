@@ -37,6 +37,30 @@ class PrefStore(context: Context) {
         get() = prefs.getBoolean(KEY_PERSIST_SITE_DATA, true)
         set(value) = prefs.edit().putBoolean(KEY_PERSIST_SITE_DATA, value).apply()
 
+    /**
+     * Ask sites for the desktop layout instead of the TV/mobile one.
+     *
+     * Off by default: the mobile layout is lighter and plays on weaker
+     * hardware. But some services only ship a desktop player, and for those
+     * this is the difference between a film and a blank page.
+     */
+    var desktopLayout: Boolean
+        get() = prefs.getBoolean(KEY_DESKTOP_LAYOUT, false)
+        set(value) = prefs.edit().putBoolean(KEY_DESKTOP_LAYOUT, value).apply()
+
+    /**
+     * Google's Safe Browsing warning screen.
+     *
+     * On by default — it is the one thing standing between the user and a
+     * hostile page. But Safe Browsing judges a whole *domain*, and a free
+     * streaming service with a poor reputation gets its whole site blocked,
+     * which looks to the user exactly like a broken browser. This is the
+     * escape hatch for that case.
+     */
+    var safeBrowsing: Boolean
+        get() = prefs.getBoolean(KEY_SAFE_BROWSING, true)
+        set(value) = prefs.edit().putBoolean(KEY_SAFE_BROWSING, value).apply()
+
     /** Recently visited pages, newest first. */
     fun history(): List<String> {
         val raw = prefs.getString(KEY_HISTORY, "").orEmpty()
@@ -88,6 +112,8 @@ class PrefStore(context: Context) {
         const val KEY_BLOCK_ADS = "block_ads"
         const val KEY_NATIVE_PLAYER = "native_player"
         const val KEY_PERSIST_SITE_DATA = "persist_site_data"
+        const val KEY_DESKTOP_LAYOUT = "desktop_layout"
+        const val KEY_SAFE_BROWSING = "safe_browsing"
         const val KEY_HISTORY = "history"
         const val KEY_SITES = "sites"
         const val KEY_BOOKMARKS = "bookmarks"

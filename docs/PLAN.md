@@ -181,7 +181,9 @@ settings.apply {
     setSupportZoom(false)                   // TV has no pinch
     builtInZoomControls = false
     displayZoomControls = false
-    mediaPlaybackRequiresUserGesture = true  // stop CPU-burning autoplay
+    mediaPlaybackRequiresUserGesture = profile == DeviceProfile.CONSERVATIVE
+    // A player opened in a pop-up carries no gesture of its own, so on a TV
+    // the autoplay requirement has to go or the film never starts.
     javaScriptCanOpenWindowsAutomatically = false
     setSupportMultipleWindows(false)
     allowFileAccess = false                  // no local file reach
@@ -425,15 +427,25 @@ remote, not adapted from a phone.
 
 | Concern | Policy |
 |---|---|
-| Cleartext HTTP | Blocked by default (network security config); per-site opt-in |
+| Cleartext HTTP | **Allowed** (changed 2026-12-26 — see below) |
 | File/content access | Disabled in WebView; no `MANAGE_EXTERNAL_STORAGE` |
 | Permissions | `INTERNET` + `ACCESS_NETWORK_STATE` only. No location, camera, mic, storage |
 | Web permissions | Only `RESOURCE_PROTECTED_MEDIA_ID` granted; everything else denied |
-| Third-party cookies | Off by default (privacy + a few MB) |
-| Safe Browsing | On by default |
+| Third-party cookies | On except on the Conservative profile (a player in another domain's frame needs them) |
+| Safe Browsing | On by default; a Settings toggle turns it off for a domain that gets flagged and would otherwise show a wall |
+| Pop-ups | Allowed, and folded back into the one WebView (a site that opens its player with `window.open()` shows nothing otherwise) |
+| Mixed content | Allowed in Chrome's compatibility mode (an http video inside an https page is common) |
 | Telemetry | **None.** Leo makes no network requests of its own. No analytics, no crash server, no fonts, no CDN |
 | History/bookmarks | Stored locally only, in a private app dir; a "clear on exit" option exists |
 | DNS | System resolver; optional DNS-over-HTTPS is *not* shipped (adds a dependency and a failure mode for little gain on a TV) |
+
+**Why cleartext is now allowed.** The first rule of this plan was that Leo
+blocks http. On a real TV that rule produced a blank page with no explanation:
+free streaming sites routinely serve the page over https and the video over
+http, and some serve everything over http. A browser that cannot reach the
+host the user asked for is not a browser, it is a wall. The trade is explicit
+and the scope is small — the device is on a home network, and every https
+connection still uses the system trust store.
 
 The zero-telemetry stance is a product feature, not an oversight: on a TV, a browser
 that phones home is a browser that burns RAM and bandwidth on a device that has

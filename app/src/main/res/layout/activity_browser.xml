@@ -116,6 +116,30 @@
                 android:textSize="@dimen/text_mono" />
 
             <Button
+                android:id="@+id/button_sites"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:layout_marginEnd="@dimen/space_xs"
+                android:background="@drawable/bg_button"
+                android:focusable="true"
+                android:minWidth="96dp"
+                android:text="@string/browser_sites"
+                android:textColor="@color/leo_text"
+                android:textSize="@dimen/text_mono" />
+
+            <Button
+                android:id="@+id/button_menu"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:layout_marginEnd="@dimen/space_xs"
+                android:background="@drawable/bg_button"
+                android:focusable="true"
+                android:minWidth="96dp"
+                android:text="@string/browser_menu"
+                android:textColor="@color/leo_text"
+                android:textSize="@dimen/text_mono" />
+
+            <Button
                 android:id="@+id/button_save"
                 android:layout_width="wrap_content"
                 android:layout_height="48dp"
