@@ -11,8 +11,10 @@ import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -157,6 +159,7 @@ class BrowserHost(
 
     /** Attaches the WebView to the view hierarchy. */
     fun attach(container: ViewGroup) {
+        contentContainer = container
         val web = webView ?: return
         container.removeAllViews()
         container.addView(
@@ -436,6 +439,7 @@ class BrowserHost(
         }
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+            if (url.startsWith("http")) lastUrl = url
             listener.onStateChanged(State.LOADING)
             listener.onProgress(0)
             // Fallback path for providers without document-start scripts.
@@ -495,7 +499,7 @@ class BrowserHost(
          */
         override fun onRenderProcessGone(
             view: WebView,
-            detail: WebViewClient.RenderProcessGoneDetail,
+            detail: RenderProcessGoneDetail,
         ): Boolean {
             onLoadError?.invoke(
                 view.url.orEmpty(),

@@ -34,8 +34,9 @@ class WebPolicyTest {
         assertTrue(SettingsPolicy.plan(DeviceProfile.BALANCED).safeBrowsingEnabled)
         assertFalse(SettingsPolicy.plan(DeviceProfile.BALANCED).mediaPlaybackRequiresUserGesture)
         assertFalse(SettingsPolicy.plan(DeviceProfile.TURBO).mediaPlaybackRequiresUserGesture)
-        // The Conservative profile keeps the gesture requirement.
-        assertTrue(SettingsPolicy.plan(DeviceProfile.CONSERVATIVE).mediaPlaybackRequiresUserGesture)
+        // Conservative included: on a 1.4 GB TV that profile used to require
+        // a gesture, and the player simply never started.
+        assertFalse(SettingsPolicy.plan(DeviceProfile.CONSERVATIVE).mediaPlaybackRequiresUserGesture)
     }
 
     @Test
@@ -106,5 +107,29 @@ class WebPolicyTest {
         assertTrue(script.contains("'width', 1920"))
         assertTrue(script.contains("'height', 1080"))
         assertTrue(script.contains("'maxTouchPoints', 0"))
+    }
+
+    @Test
+    fun `the shim supplies the builtins modern sites call on old engines`() {
+        // Svelte calls String#replaceAll (Chrome 85) while rendering its
+        // first fragment; on WebView 83 that throws and the page is blank.
+        // The shim must carry the polyfills, and guard each one so a modern
+        // engine keeps its native implementation.
+        val script = Shim.script(
+            deviceMemoryGb = 2,
+            hardwareConcurrency = 2,
+            screenWidth = 1920,
+            screenHeight = 1080,
+        )
+        assertTrue(script.contains("'replaceAll'"))
+        assertTrue(script.contains("!String.prototype.replaceAll"))
+        assertTrue(script.contains("'any'"))
+        assertTrue(script.contains("!Promise.any"))
+        assertTrue(script.contains("'at'"))
+        assertTrue(script.contains("'hasOwn'"))
+        assertTrue(script.contains("'structuredClone'"))
+        assertTrue(script.contains("'randomUUID'"))
+        assertTrue(script.contains("'findLast'"))
+        assertTrue(script.contains("'canParse'"))
     }
 }

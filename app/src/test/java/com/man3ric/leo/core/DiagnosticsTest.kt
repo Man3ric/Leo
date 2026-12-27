@@ -11,6 +11,7 @@ class DiagnosticsTest {
         hardwareOnly: Boolean = true,
         width: Int = 1920,
         height: Int = 1080,
+        webViewVersion: String? = "122.0.6261.119",
     ) = CapabilityReport(
         deviceModel = "Test TV",
         manufacturer = "TestCo",

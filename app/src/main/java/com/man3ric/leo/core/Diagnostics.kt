@@ -13,6 +13,20 @@ object Diagnostics {
 
     private const val MB = 1024L * 1024L
 
+    /**
+     * The oldest WebView major that can run a modern web app.
+     *
+     * 96 is the floor the Svelte documentation asks for (and SvelteKit's
+     * default build aims higher still, at 111). Below it, a current site
+     * commonly dies on its first render -- a builtin such as
+     * `String#replaceAll` (Chrome 85) does not exist yet -- and all the user
+     * sees is a blank page. Leo's own shim covers many of those builtins,
+     * but an engine this old is a warning worth printing, because the fix
+     * (update Android System WebView / Chrome on the TV) is the user's to
+     * make and no browser setting substitutes for it.
+     */
+    const val MIN_MODERN_WEBVIEW_MAJOR = 96
+
     /** The profile the device would get, ignoring any user override. */
     fun profileFor(report: CapabilityReport): DeviceProfile = ProfileSelector.select(
         ProfileInputs(
