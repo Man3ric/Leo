@@ -106,6 +106,19 @@ DRM          : L1 (full HD possible)
 Scroll down if you want the rest — a photo of the whole report is even better, but
 **the SUMMARY block alone is enough**.
 
+### What this build fixes — check these first
+
+| # | Check | How | Should look like |
+|---|---|---|---|
+| 1 | **Diagnostics completes** | Portal → Diagnostics, wait a few seconds | The plain-English block appears at the top: *Web browser : OK (…)* |
+| 2 | **The report scrolls** | Press the **down arrow** on the remote | The text moves a third of a screen per press; the summary stays at the top |
+| 3 | **Cinejoy renders** | Portal → the big **Cinejoy** tile | The site's own catalog, not a white page |
+| 4 | **ENTER submits** | Browser → **OK** on the URL field → type → **ENTER** | The page loads. No need to move the focus to **Go** |
+| 5 | **Cinejoy is first and default** | Close Leo, open it again | It opens straight on Cinejoy; the portal's top tile is Cinejoy |
+
+Number 5 is the one to check twice: kill Leo from the app row (or force-stop it in
+Settings → Apps) and open it again. It must still land on Cinejoy.
+
 ---
 
 ## 3. What to send back
@@ -115,8 +128,11 @@ Scroll down if you want the rest — a photo of the whole report is even better,
 2. **Your watch list is no longer needed** — add your sites under *My sites* on the
    TV itself and send me a photo of that screen if you want them to be the defaults.
 3. **What worked and what did not:**
-   - Did the start page render? Were the tiles visible?
-   - Did a site load? Was it the desktop or mobile layout?
+   - Did Diagnostics finish, and did the down arrow scroll it?
+   - Did Cinejoy render? If it was blank, did **Safety checks: off** or
+     **Site layout: Desktop** change anything? Say which one you tried.
+   - Did ENTER in the URL field load the page?
+   - Did Leo open straight on Cinejoy?
    - Did a video play? Full screen? With sound? Did it stutter?
    - Did anything crash, show a black screen, or freeze?
 4. **How the TV felt**: sluggish, warm to the touch after a few minutes, or fine?
@@ -132,11 +148,10 @@ verified on your hardware first:
 
 | Not yet | Planned for |
 |---|---|
-| A separate **Search** button (the URL field already searches) | M1 |
 | A downloads list inside Leo (downloads go to the TV's own Downloads folder) | M2 |
 | Fullscreen video polish, subtitles, resume position | M2 |
 | The native player for direct `.m3u8` / `.mpd` links | M2 |
-| "Continue watching" and the real portal | M4 |
+| "Continue watching" | M4 |
 
 An on-screen keyboard of our own is **not** planned — the TV already has one that
 works with the remote, and Leo uses it.

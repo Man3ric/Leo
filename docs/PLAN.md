@@ -5,7 +5,7 @@
 
 - **Target:** Android TV, Android 11 (API 30) minimum, ~2 GB RAM, 4K 55" panel, low-end SoC
 - **Not a general-purpose browser.** Single tab, no extensions, no sync, no account.
-- **Status:** implementation started at M0 (see Roadmap).
+- **Status:** M0 and M1 done, M1.5 (the first TV test round) fixed and waiting on the TV.
 
 ---
 
@@ -598,6 +598,30 @@ that searches as well as navigates, bookmarks with a save toggle, a history scre
 and downloads handed to the system download manager. Still open: a distinct
 **Search** control (the URL field covers it today), a download list inside Leo, and
 the site matrix itself, which needs the real TV.
+
+### M1.5 — The first TV test (2026-12-27)
+
+The preview build went onto the real TV and four things were broken. They are
+fixed, and each fix is now a test rather than a hope.
+
+| What the user saw | Cause | Fix |
+|---|---|---|
+| Diagnostics never finished | `Context.getDisplay()` throws on an Application context (API 30+), so the probe died on its first line | The probe goes through `DisplayManager`, and every capability query has its own fallback — one unsupported OEM API can no longer take the whole report down |
+| The report was unreadable | The plain-English summary was buried under a stack trace, and a `ScrollView` whose only child is a `TextView` does not scroll with a D-pad | Summary and last failure first, detail after, and the scroll driven by hand from a key listener on the report |
+| Cinejoy was a blank page | Pop-ups were refused (the player opens in one), third-party cookies were off on every profile (the player lives in another domain's frame), and cleartext HTTP was blocked (the video is served over http) | Pop-ups are folded back into the one WebView, third-party cookies are on outside the Conservative profile, cleartext is allowed with the system trust store still in charge of https |
+| ENTER did nothing in the URL field | Some TV keyboards send ENTER as a key event rather than as an editor action | Both are handled, and a guard refuses the second delivery so the page does not reload under the user |
+| Cinejoy was not first and not the default | The home site was an ordinary tile | It is pinned: it leads the list, cannot be removed or moved, is the big tile on the portal, and is where the browser opens |
+
+Two escape hatches were added because a browser that cannot reach the site the
+user asked for is not a browser: **Settings → Site layout** (desktop or TV/mobile)
+and **Settings → Safety checks** (off, for a domain that Safe Browsing has
+flagged as a whole). Both default to the safe choice.
+
+**Outcome (2026-12-27):** CI is green — 80 JVM tests, lint clean, release APK
+2,971,164 bytes against an 8 MB budget — and the signed preview build is
+published at <https://github.com/Man3ric/Leo/releases/tag/dev-latest>. The
+physical-TV check is still outstanding and is the only thing that can close this
+milestone.
 
 ### M2 — Playback (gate: 1080p fullscreen playback for 30 min, hardware decode confirmed)
 - Fullscreen video host + `onShowCustomView` handling, keep-awake
