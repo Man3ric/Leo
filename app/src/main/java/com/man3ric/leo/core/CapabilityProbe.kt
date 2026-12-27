@@ -42,7 +42,7 @@ object CapabilityProbe {
 
         return CapabilityReport(
             deviceModel = safe("unknown") { Build.MODEL ?: "unknown" },
-            manufacturer = safe("unknown") { Build.MANUFULER ?: "unknown" },
+            manufacturer = safe("unknown") { Build.MANUFACTURER ?: "unknown" },
             androidRelease = safe("unknown") { Build.VERSION.RELEASE ?: "unknown" },
             sdkInt = Build.VERSION.SDK_INT,
             webViewPackage = safe(null) { webViewPackage() },
