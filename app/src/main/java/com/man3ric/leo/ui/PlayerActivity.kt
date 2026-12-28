@@ -5,6 +5,7 @@ import android.media.AudioManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.TextureView
 import android.view.View
@@ -47,6 +48,27 @@ class PlayerActivity : ComponentActivity() {
 
     /** Whether playback was running when the activity was last paused. */
     private var wasPlaying = false
+
+    /** Direction of an in-progress hold-seek (+1 right, -1 left, 0 none). */
+    private var holdSeekDirection = 0
+    private var holdSeekStartedAtMs = 0L
+
+    /**
+     * Where repeated seeks have aimed, while the player's reported
+     * position lags behind during buffering. -1 = follow the player.
+     */
+    private var seekVirtualMs = -1L
+
+    /** Drives accelerating seeks while LEFT/RIGHT is held down. */
+    private val holdSeekRunnable = object : Runnable {
+        override fun run() {
+            val direction = holdSeekDirection
+            if (direction == 0) return
+            val heldMs = SystemClock.elapsedRealtime() - holdSeekStartedAtMs
+            seekStep(direction * PlayerTime.holdStepMillis(heldMs))
+            handler.postDelayed(this, HOLD_SEEK_TICK_MILLIS)
+        }
+    }
 
     private lateinit var controls: View
     private lateinit var centerLabel: TextView
@@ -116,12 +138,14 @@ class PlayerActivity : ComponentActivity() {
                     when (playbackState) {
                         Player.STATE_READY -> {
                             ended = false
+                            seekVirtualMs = -1L
                             pokeControls()
                             auditAudioTrack()
                         }
 
                         Player.STATE_ENDED -> {
                             ended = true
+                            seekVirtualMs = -1L
                             pokeControls(getString(R.string.player_glyph_play))
                         }
 
@@ -131,6 +155,7 @@ class PlayerActivity : ComponentActivity() {
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
+                    seekVirtualMs = -1L
                     pokeControls(getString(R.string.player_error))
                 }
             },
@@ -241,12 +266,12 @@ class PlayerActivity : ComponentActivity() {
             }
 
             KeyEvent.KEYCODE_DPAD_LEFT -> {
-                seekBy(-SEEK_STEP_MS)
+                startHoldSeek(-1, event.repeatCount == 0)
                 return true
             }
 
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                seekBy(SEEK_STEP_MS)
+                startHoldSeek(1, event.repeatCount == 0)
                 return true
             }
 
@@ -263,13 +288,48 @@ class PlayerActivity : ComponentActivity() {
         return super.onKeyDown(keyCode, event)
     }
 
-    private fun seekBy(deltaMs: Long) {
+    /**
+     * LEFT/RIGHT handling. The first press seeks the base step at once;
+     * while the key stays held, [holdSeekRunnable] keeps seeking with an
+     * escalating step (see [PlayerTime.holdStepMillis]) so holding the
+     * button for a few seconds skips minutes, like a TV fast-forward.
+     */
+    private fun startHoldSeek(direction: Int, isInitialPress: Boolean) {
+        holdSeekDirection = direction
+        if (!isInitialPress) return
+        holdSeekStartedAtMs = SystemClock.elapsedRealtime()
+        seekVirtualMs = -1L
+        seekStep(direction * PlayerTime.holdStepMillis(0))
+        handler.removeCallbacks(holdSeekRunnable)
+        handler.postDelayed(holdSeekRunnable, HOLD_SEEK_START_MILLIS)
+    }
+
+    private fun stopHoldSeek() {
+        holdSeekDirection = 0
+        handler.removeCallbacks(holdSeekRunnable)
+    }
+
+    /**
+     * Seeks by [deltaMs] from where the last seek aimed (the reported
+     * position lags while buffering, which would otherwise make held
+     * seeks chase their tails), and guarantees playback continues: a
+     * seek that lands on a frozen frame with no sound is exactly the bug
+     * this replaces. The end clamp stops 1s short so a forward seek can
+     * never park the player on its final frame in the ENDED state.
+     */
+    private fun seekStep(deltaMs: Long) {
         val exo = player ?: return
         val duration = exo.duration
-        var target = exo.currentPosition + deltaMs
+        val base = if (seekVirtualMs >= 0) seekVirtualMs else exo.currentPosition
+        var target = base + deltaMs
         if (target < 0) target = 0
-        if (duration != C.TIME_UNSET && duration > 0 && target > duration) target = duration
+        if (duration != C.TIME_UNSET && duration > 0) {
+            val maxTarget = maxOf(0L, duration - SEEK_END_GUARD_MILLIS)
+            if (target > maxTarget) target = maxTarget
+        }
+        seekVirtualMs = target
         exo.seekTo(target)
+        exo.play()
         pokeControls()
         updateProgress()
     }
@@ -318,9 +378,19 @@ class PlayerActivity : ComponentActivity() {
             seekBar.max = duration.toInt()
             durationLabel.text = PlayerTime.format(duration)
         }
-        val position = exo.currentPosition
+        // While hold-seeking, show where the seeks are aiming: the
+        // player's own position lags until each seek lands.
+        val position = if (seekVirtualMs >= 0) seekVirtualMs else exo.currentPosition
         seekBar.progress = position.toInt()
         currentLabel.text = PlayerTime.format(position)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+            stopHoldSeek()
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
     }
 
     override fun onResume() {
@@ -336,6 +406,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        stopHoldSeek()
         wasPlaying = player?.playWhenReady == true
         try {
             player?.pause()
@@ -383,7 +454,9 @@ class PlayerActivity : ComponentActivity() {
 
         private const val CONTROLS_VISIBLE_MILLIS = 3_000L
         private const val TICK_MILLIS = 250L
-        private const val SEEK_STEP_MS = 10_000L
+        private const val HOLD_SEEK_START_MILLIS = 600L
+        private const val HOLD_SEEK_TICK_MILLIS = 300L
+        private const val SEEK_END_GUARD_MILLIS = 1_000L
         private const val FALLBACK_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 11; TV) AppleWebKit/537.36 " +
                 "(KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"

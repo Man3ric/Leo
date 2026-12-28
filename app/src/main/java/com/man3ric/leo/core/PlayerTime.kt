@@ -21,4 +21,17 @@ object PlayerTime {
             "%d:%02d".format(minutes, seconds)
         }
     }
+
+    /**
+     * How far one hold-seek tick jumps, given how long the key has been
+     * held: gentle 10s taps at first, then bigger skips the longer the
+     * button stays down — holding LEFT/RIGHT for a few seconds crosses
+     * minutes of film, like a TV fast-forward.
+     */
+    fun holdStepMillis(heldMs: Long): Long = when {
+        heldMs < 1_500L -> 10_000L
+        heldMs < 3_000L -> 20_000L
+        heldMs < 5_000L -> 40_000L
+        else -> 60_000L
+    }
 }

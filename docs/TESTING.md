@@ -138,7 +138,7 @@ Two settings exist for awkward sites (**Menu → Settings**):
   arrow keys for itself. Arrows then scroll the page the plain WebView way.
 - **Leo player for streams: on** (the default) — when a film starts
   playing in the page, Leo hands it to its own fullscreen player: any
-  D-pad press shows the controls (seek, volume, time), they tuck away
+  D-pad press shows the controls (seek, volume, time — hold LEFT/RIGHT to seek faster and faster), they tuck away
   after a few seconds, and BACK returns to the page. No hunting for the
   site's fullscreen button. Turn it off to stay in the site's player.
   If a stream refuses to play, the Leo player says so on screen instead
@@ -173,7 +173,7 @@ Scroll down if you want the rest — a photo of the whole report is even better,
 | # | Check | How | Should look like |
 |---|---|---|---|
 | 1 | **Settings scrolls both ways** | **MENU → Settings**, then keep pressing **DOWN** | The list follows the highlight down to the last toggle (*Leo player for streams*); **UP** scrolls back. Every setting is reachable |
-| 2 | **The Leo player shows the picture** | Play a film and let Leo take over | Picture **and** sound, full screen. (Picture-without-sound again? Photograph the top of Diagnostics — it records the player's track choice.) Any key shows seek/volume/time, they tuck away, BACK returns to the page |
+| 2 | **The Leo player shows the picture** | Play a film and let Leo take over | Picture **and** sound, full screen. (Picture-without-sound again? Photograph the top of Diagnostics — it records the player's track choice.) Any key shows seek/volume/time — **hold** LEFT/RIGHT and the seek accelerates (10s taps, then bigger skips the longer you hold) — they tuck away, BACK returns to the page |
 | 3 | **No black page on launch** | Close Leo completely, open it again; then try **Reload** | The page appears on its own — no D-pad press needed to wake it |
 | 4 | **Site-player controls stay put** | If the film plays in the *site's* player, walk slowly to the servers icon | The controls stay visible while you choose, instead of fading out half-way |
 | 5 | **Navigation is still good** | Home page rows; open a film, flip between Play and the vote buttons | LEFT/RIGHT stays in the row; UP/DOWN flips back and forth reversibly |

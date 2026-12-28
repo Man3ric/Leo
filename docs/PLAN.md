@@ -717,6 +717,19 @@ worked in 0.3.0. A STATE_READY audit records "no audio track selected" in
 Diagnostics if that ever recurs, so the next report carries the track list
 instead of a guess. Version 0.3.2 (code 9).
 
+**TV round seven (2026-12-25).** Sound fixed in 0.3.2 (picture and audio
+together). Two seek defects: (1) seeking landed on a frozen frame with no
+playback — `seekBy` clamped forward seeks to exactly `duration`, parking
+the player on its last frame in the ENDED state, and nothing re-asserted
+playback after a seek. `seekStep` now clamps 1s short of the end and calls
+`play()` after every seek, so a seek always continues playing. (2) No
+hold-to-seek: LEFT/RIGHT now accelerates while held — a 10s tap, then a
+300ms tick whose step grows with hold time (10s → 20s → 40s → 60s,
+`PlayerTime.holdStepMillis`, unit-tested), started on keydown and stopped
+on keyup/pause rather than riding raw key repeats (far too twitchy for HLS
+segment fetches). Repeated seeks aim from a virtual position so they don't
+chase the lagging reported position while buffering. Version 0.3.3 (code 10).
+
 ### M2 — Playback (gate: 1080p fullscreen playback for 30 min, hardware decode confirmed)
 - Fullscreen video host + `onShowCustomView` handling, keep-awake
 - EME permission grant, DRM probe surfaced in the UI
