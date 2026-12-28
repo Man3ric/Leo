@@ -1,4 +1,4 @@
-package com.man3ric.leo.ui
+package com.man3ric.leo.core
 
 /**
  * Formats a playback position for the Leo player overlay.

@@ -1,4 +1,4 @@
-package com.man3ric.leo.ui
+package com.man3ric.leo.core
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
