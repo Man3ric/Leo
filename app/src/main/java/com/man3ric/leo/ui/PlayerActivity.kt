@@ -7,7 +7,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
-import android.view.TextureView
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -18,6 +17,7 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
@@ -26,6 +26,8 @@ import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 import com.man3ric.leo.R
 import com.man3ric.leo.core.PlayerTime
 import com.man3ric.leo.core.leoPrefs
@@ -75,7 +77,7 @@ class PlayerActivity : ComponentActivity() {
     private lateinit var seekBar: SeekBar
     private lateinit var currentLabel: TextView
     private lateinit var durationLabel: TextView
-    private lateinit var surfaceView: TextureView
+    private lateinit var playerView: PlayerView
 
     private val handler = Handler(Looper.getMainLooper())
 
@@ -101,7 +103,15 @@ class PlayerActivity : ComponentActivity() {
         currentLabel = findViewById(R.id.player_current)
         durationLabel = findViewById(R.id.player_duration)
 
-        surfaceView = findViewById<TextureView>(R.id.player_surface)
+        playerView = findViewById<PlayerView>(R.id.player_surface)
+        // Default matches the site's player: fit, with black bars when
+        // the film's shape differs from the screen's. The Settings
+        // toggle stretches to fill instead.
+        playerView.resizeMode = if (leoPrefs().stretchVideo) {
+            AspectRatioFrameLayout.RESIZE_MODE_FILL
+        } else {
+            AspectRatioFrameLayout.RESIZE_MODE_FIT
+        }
 
         buildPlayer()
         pokeControls()
@@ -140,7 +150,7 @@ class PlayerActivity : ComponentActivity() {
                             ended = false
                             seekVirtualMs = -1L
                             pokeControls()
-                            auditAudioTrack()
+                            ensureAudioTrack()
                         }
 
                         Player.STATE_ENDED -> {
@@ -156,6 +166,13 @@ class PlayerActivity : ComponentActivity() {
 
                 override fun onPlayerError(error: PlaybackException) {
                     seekVirtualMs = -1L
+                    try {
+                        leoPrefs().recordFailure(
+                            "Leo player error: ${error.message ?: error.errorCodeName}",
+                        )
+                    } catch (t: Throwable) {
+                        // Diagnostics are best-effort.
+                    }
                     pokeControls(getString(R.string.player_error))
                 }
             },
@@ -164,13 +181,19 @@ class PlayerActivity : ComponentActivity() {
         val startMs = intent.getLongExtra(EXTRA_POSITION_MS, 0L)
         if (startMs > 0) exo.seekTo(startMs)
         player = exo
-        // The documented flow: hand ExoPlayer the TextureView and let it
-        // manage the surface lifecycle itself, preparing immediately.
-        // (Hand-rolling the Surface + deferred prepare() fixed the picture
-        // on this TV but silenced the audio renderer; ExoPlayer owns this
-        // dance better than we do, and prepare-early is the timing whose
-        // audio already worked in 0.3.0.)
-        exo.setVideoTextureView(surfaceView)
+        // PlayerView manages the surface (and the aspect-ratio transform)
+        // itself; we removed our own TextureView plumbing for good.
+        playerView.player = exo
+        // Take the audio stage properly — media usage, with audio focus
+        // handled — rather than sharing output with whatever media
+        // session the paused page left registered.
+        exo.setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.CONTENT_TYPE_MOVIE)
+                .build(),
+            true,
+        )
         exo.prepare()
         exo.playWhenReady = true
     }
@@ -190,22 +213,33 @@ class PlayerActivity : ComponentActivity() {
     }
 
     /**
-     * If playback starts with no audio track selected, say so in
-     * Diagnostics ("Last failure") instead of failing silently. Picture
-     * with no sound is exactly the symptom this catches.
+     * Makes sure an audio track is actually selected once playback is
+     * ready. The default selector can leave audio unselected — silently
+     * — when it cannot prove this device decodes the format; the result
+     * is picture with no sound and no error, which is exactly the bug
+     * this used to be. If that has happened, select the first audio
+     * track explicitly. Either way the outcome lands in Diagnostics
+     * ("Last failure") so a silent player reports what it found.
      */
-    private fun auditAudioTrack() {
+    private fun ensureAudioTrack() {
         val exo = player ?: return
         try {
             val groups = exo.currentTracks.groups
-            val audioSelected = groups.any { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }
-            if (!audioSelected) {
-                val audioPresent = groups.any { it.type == C.TRACK_TYPE_AUDIO }
+            if (groups.any { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }) return
+            val audioGroup = groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO }
+            if (audioGroup == null) {
                 leoPrefs().recordFailure(
-                    "Leo player: playback with no audio track selected " +
-                        "(audio track present: $audioPresent, track groups: ${groups.size})",
+                    "Leo player: the stream has no audio track at all " +
+                        "(track groups: ${groups.size})",
                 )
+                return
             }
+            exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+                .setSelectionOverride(audioGroup, listOf(0))
+                .build()
+            leoPrefs().recordFailure(
+                "Leo player: no audio track was selected; forced the first audio track",
+            )
         } catch (t: Throwable) {
             // Diagnostics are best-effort.
         }
@@ -418,6 +452,11 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        try {
+            if (::playerView.isInitialized) playerView.player = null
+        } catch (t: Throwable) {
+            // Detaching is courtesy; releasing below is what matters.
+        }
         try {
             player?.release()
         } catch (t: Throwable) {

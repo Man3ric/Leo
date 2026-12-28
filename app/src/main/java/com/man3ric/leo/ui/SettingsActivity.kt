@@ -54,6 +54,7 @@ class SettingsActivity : ComponentActivity() {
         val dpadNavButton = findViewById<Button>(R.id.button_toggle_dpad_nav)
         val reduceMotionButton = findViewById<Button>(R.id.button_toggle_reduce_motion)
         val nativePlayerButton = findViewById<Button>(R.id.button_toggle_native_player)
+        val stretchVideoButton = findViewById<Button>(R.id.button_toggle_stretch_video)
 
         findViewById<Button>(R.id.button_settings_close).setOnClickListener { finish() }
 
@@ -88,6 +89,10 @@ class SettingsActivity : ComponentActivity() {
             nativePlayerButton.text = getString(
                 if (prefs.preferNativePlayer) R.string.settings_native_player_on
                 else R.string.settings_native_player_off,
+            )
+            stretchVideoButton.text = getString(
+                if (prefs.stretchVideo) R.string.settings_stretch_on
+                else R.string.settings_stretch_off,
             )
         }
 
@@ -133,6 +138,10 @@ class SettingsActivity : ComponentActivity() {
         }
         nativePlayerButton.setOnClickListener {
             prefs.preferNativePlayer = !prefs.preferNativePlayer
+            render()
+        }
+        stretchVideoButton.setOnClickListener {
+            prefs.stretchVideo = !prefs.stretchVideo
             render()
         }
 

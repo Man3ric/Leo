@@ -730,6 +730,24 @@ on keyup/pause rather than riding raw key repeats (far too twitchy for HLS
 segment fetches). Repeated seeks aim from a virtual position so they don't
 chase the lagging reported position while buffering. Version 0.3.3 (code 10).
 
+**TV round eight (2026-12-25).** Two player defects. (1) **Still no audio**
+(0.3.0 had sound; 0.3.1–0.3.3 picture-only). With the stream, source
+building, and listener unchanged since 0.3.0, the remaining variables were
+our surface plumbing and ExoPlayer's silent track-selection failure mode:
+the default selector can leave audio unselected without any error when it
+cannot prove decoder support. The player now uses the canonical Media3
+setup end to end — `PlayerView` (texture surface type) managing the
+surface, explicit `AudioAttributes` (USAGE_MEDIA) with focus handling, and
+a READY-state check that force-selects the first audio track when none is
+selected but one exists, recording the outcome in Diagnostics either way
+(including the no-audio-track-in-stream case, which would indict the
+handoff URL instead). (2) **Stretched picture**: a raw `TextureView`
+stretches its texture to the view rect; the site letterboxes because it
+preserves the video aspect. `PlayerView`'s FIT resize mode reproduces the
+site's bars exactly; a new Settings toggle ("Stretch video to fill
+screen", default off) switches to FILL for edge-to-edge. media3-ui added
+(1.5.1). Version 0.3.4 (code 11).
+
 ### M2 — Playback (gate: 1080p fullscreen playback for 30 min, hardware decode confirmed)
 - Fullscreen video host + `onShowCustomView` handling, keep-awake
 - EME permission grant, DRM probe surfaced in the UI

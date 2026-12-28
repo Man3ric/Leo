@@ -1,21 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  The Leo player: video surface, a centre flash for play/pause/volume, and
-  a control strip along the bottom. Visibility is driven by the remote:
-  any key shows it, it tucks itself away a few seconds later.
+  The Leo player: Media3's PlayerView, a centre flash for
+  play/pause/volume, and a control strip along the bottom. Visibility is
+  driven by the remote: any key shows it, it tucks itself away a few
+  seconds later.
+
+  PlayerView owns the two things hand-rolling got wrong on this TV:
+  the surface lifecycle, and the aspect ratio. resize_mode=fit preserves
+  the video's own shape with black bars — the same picture the site's
+  player shows. (A raw TextureView stretches the texture to the view
+  rect instead.) surface_type=texture_view keeps the surface compositing
+  fix from the SurfaceView black-picture failure. The Settings toggle
+  "Stretch video to fill screen" switches the resize mode to fill.
 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/leo_black">
 
-    <!-- TextureView, not SurfaceView: it composites like any other view,
-         so video cannot vanish behind a hole-punch failure on cheap TV
-         compositors (audio playing over black was the symptom). -->
-    <TextureView
+    <androidx.media3.ui.PlayerView
         android:id="@+id/player_surface"
         android:layout_width="match_parent"
-        android:layout_height="match_parent" />
+        android:layout_height="match_parent"
+        android:background="@color/leo_black"
+        app:resize_mode="fit"
+        app:surface_type="texture_view"
+        app:use_controller="false" />
 
     <TextView
         android:id="@+id/player_center_label"
