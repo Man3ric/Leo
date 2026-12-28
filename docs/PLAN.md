@@ -789,6 +789,19 @@ different film is unaffected. This ends the 60s-suppress-expiry loop that
 kept switching the user back into the broken player. (3) The READY
 diagnostics line now includes the stream URL tail. Version 0.3.6 (code 13).
 
+**TV round eleven (2026-12-25) — hotfix.** 0.3.6 crashed on load ("nothing
+plays"): the new page-change detection in `notePlaylistRequest` read
+`webView.url`, but `shouldInterceptRequest` runs on Chromium's background
+thread (`ThreadPoolForeg`), where any WebView method is a fatal
+`checkThread` RuntimeException (user's crash photo confirmed). Fix: the
+sniffer never touches the WebView — it reads a `@Volatile currentPageUrl`
+cache refreshed only on the main thread (page start/finish, every poll;
+the poll also self-heals a stale sniff slate after SPA navigation). Sniff
+fields are @Volatile (bg write, main read), the probe only accepts a
+sniffed playlist belonging to the current page, and the sniffer body is
+wrapped in try/catch so it can never kill a load again. Version 0.3.7
+(code 14).
+
 ### M2 — Playback (gate: 1080p fullscreen playback for 30 min, hardware decode confirmed)
 - Fullscreen video host + `onShowCustomView` handling, keep-awake
 - EME permission grant, DRM probe surfaced in the UI

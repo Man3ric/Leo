@@ -112,13 +112,13 @@ class BrowserHost(
         null
 
     @Volatile
-    private var sniffedPlaylistUrl: String = ""
+    @Volatile private var sniffedPlaylistUrl: String = ""
 
     @Volatile
-    private var sniffedPlaylistHeaders: Map<String, String> = emptyMap()
+    @Volatile private var sniffedPlaylistHeaders: Map<String, String> = emptyMap()
 
     @Volatile
-    private var sniffedPlaylistAt: Long = 0L
+    @Volatile private var sniffedPlaylistAt: Long = 0L
 
     private var lastHandoffAt: Long = 0L
     private var suppressHandoffUntil: Long = 0L
@@ -132,7 +132,15 @@ class BrowserHost(
     private var lastHandoffUrl: String = ""
 
     /** Page the current sniffed playlist belongs to (SPA-safe reset). */
-    private var sniffPageUrl: String? = null
+    @Volatile private var sniffPageUrl: String? = null
+
+    /**
+     * The page address as last seen on the main thread. The playlist
+     * sniffer runs on Chromium's background thread, where touching the
+     * WebView is a fatal error — it reads this cached copy instead.
+     * Refreshed on page start/finish and on every poll.
+     */
+    @Volatile private var currentPageUrl: String = ""
 
     /**
      * Creates and configures the WebView. Call once per Activity.
@@ -569,6 +577,7 @@ class BrowserHost(
             sniffedPlaylistHeaders = emptyMap()
             sniffedPlaylistAt = 0L
             sniffPageUrl = url
+            currentPageUrl = url
             listener.onStateChanged(State.LOADING)
             listener.onProgress(0)
             // Fallback path for providers without document-start scripts.
@@ -581,6 +590,7 @@ class BrowserHost(
         }
 
         override fun onPageFinished(view: WebView, url: String) {
+            currentPageUrl = url
             listener.onStateChanged(State.LOADED)
             view.invalidate()
             listener.onProgress(100)
@@ -880,6 +890,19 @@ class BrowserHost(
 
     private fun pollVideo(web: WebView) {
         if (!nativePlayerEnabled || released) return
+        // Refresh the cached page address from the main thread (the
+        // background-thread sniffer reads it) and clear a stale
+        // playlist left over from a previous SPA page.
+        val pageNow = web.url
+        if (!pageNow.isNullOrBlank()) {
+            currentPageUrl = pageNow
+            if (sniffPageUrl != null && sniffPageUrl != pageNow) {
+                sniffedPlaylistUrl = ""
+                sniffedPlaylistHeaders = emptyMap()
+                sniffedPlaylistAt = 0L
+                sniffPageUrl = pageNow
+            }
+        }
         try {
             web.evaluateJavascript(VIDEO_PROBE_SCRIPT) { result -> onVideoProbe(result) }
         } catch (t: Throwable) {
@@ -903,6 +926,7 @@ class BrowserHost(
         val now = SystemClock.elapsedRealtime()
         if (now < suppressHandoffUntil || now - lastHandoffAt < HANDOFF_COOLDOWN_MILLIS) return
 
+        val pageNow = webView?.url
         val chosenUrl: String
         val headers = mutableMapOf<String, String>()
         when {
@@ -910,6 +934,7 @@ class BrowserHost(
 
             (src.startsWith("blob:") || src.isBlank()) &&
                 sniffedPlaylistUrl.isNotBlank() &&
+                sniffPageUrl == pageNow &&
                 now - sniffedPlaylistAt < PLAYLIST_FRESH_MILLIS -> {
                 chosenUrl = sniffedPlaylistUrl
                 headers.putAll(sniffedPlaylistHeaders)
@@ -920,7 +945,6 @@ class BrowserHost(
 
         // A stream/page the Leo player already failed on stays with the
         // site's player — no repeated grabbing.
-        val pageNow = webView?.url
         if ((failedStreamKey != null && streamKeyOf(chosenUrl) == failedStreamKey) ||
             (failedPageUrl != null && pageNow == failedPageUrl)) {
             return
@@ -942,24 +966,31 @@ class BrowserHost(
     }
 
     private fun notePlaylistRequest(request: WebResourceRequest) {
-        val url = request.url?.toString() ?: return
-        val path = url.substringBefore('?').substringBefore('#').lowercase()
-        if (!path.endsWith(".m3u8") && !path.endsWith(".mpd")) return
-        // First playlist per page wins (see onVideoProbe): later ones are
-        // usually video-only renditions. A page change (including SPA
-        // navigation, which never fires onPageStarted) resets the slate.
-        val pageNow = webView?.url
-        if (pageNow != null && pageNow != sniffPageUrl) {
-            sniffPageUrl = pageNow
-            sniffedPlaylistUrl = ""
-        }
-        if (sniffedPlaylistUrl.isBlank()) sniffedPlaylistUrl = url
-        sniffedPlaylistHeaders = try {
-            HashMap(request.requestHeaders)
+        // Runs on Chromium's background thread: never touch the WebView
+        // here (a 0.3.6 crash — WebView methods are main-thread only).
+        // The current page address comes from the main-thread cache.
+        try {
+            val url = request.url?.toString() ?: return
+            val path = url.substringBefore('?').substringBefore('#').lowercase()
+            if (!path.endsWith(".m3u8") && !path.endsWith(".mpd")) return
+            // First playlist per page wins (see onVideoProbe): later ones are
+            // usually video-only renditions. A page change (including SPA
+            // navigation, which never fires onPageStarted) resets the slate.
+            val pageNow = currentPageUrl.takeIf { it.isNotBlank() }
+            if (pageNow != null && pageNow != sniffPageUrl) {
+                sniffPageUrl = pageNow
+                sniffedPlaylistUrl = ""
+            }
+            if (sniffedPlaylistUrl.isBlank()) sniffedPlaylistUrl = url
+            sniffedPlaylistHeaders = try {
+                HashMap(request.requestHeaders)
+            } catch (t: Throwable) {
+                emptyMap()
+            }
+            sniffedPlaylistAt = SystemClock.elapsedRealtime()
         } catch (t: Throwable) {
-            emptyMap()
+            // Sniffing is best-effort; it must never kill a page load.
         }
-        sniffedPlaylistAt = SystemClock.elapsedRealtime()
     }
 
     private fun isDirectMediaUrl(url: String): Boolean {
