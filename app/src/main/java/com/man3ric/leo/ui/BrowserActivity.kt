@@ -391,16 +391,18 @@ class BrowserActivity : ComponentActivity() {
     }
 
     /**
-     * Any key press while the toolbar is up counts as use: the idle timer
-     * restarts. While the URL field has focus (typing) the timer is paused
-     * entirely — hiding the toolbar mid-sentence would be unforgivable.
+     * Any interaction while the toolbar is up counts as use: the idle
+     * timer restarts. While the URL field has focus (typing) the timer is
+     * paused entirely — hiding the toolbar mid-sentence would be
+     * unforgivable.
+     *
+     * This uses onUserInteraction rather than dispatchKeyEvent: the latter
+     * is a restricted ComponentActivity API that lint rejects, and this
+     * hook exists precisely for "the user just did something" timing.
      */
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val handled = super.dispatchKeyEvent(event)
-        if (chromeVisible && event.action == KeyEvent.ACTION_DOWN && !urlField.hasFocus()) {
-            scheduleAutoHide()
-        }
-        return handled
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        if (chromeVisible && !urlField.hasFocus()) scheduleAutoHide()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
