@@ -22,7 +22,6 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.dash.DashMediaSource
@@ -40,7 +39,7 @@ import com.man3ric.leo.core.PlayerTime
  * own player (designed for a mouse) could not offer. BACK or MENU leaves
  * and returns to the (paused) page.
  */
-@OptIn(UnstableApi::class)
+@androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
 class PlayerActivity : ComponentActivity() {
 
     private var player: ExoPlayer? = null
