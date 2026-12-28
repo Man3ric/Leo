@@ -20,6 +20,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.MediaSource
@@ -235,7 +236,7 @@ class PlayerActivity : ComponentActivity() {
                 return
             }
             exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
-                .setSelectionOverride(audioGroup, listOf(0))
+                .setOverrideForType(TrackSelectionOverride(audioGroup.mediaTrackGroup, 0))
                 .build()
             leoPrefs().recordFailure(
                 "Leo player: no audio track was selected; forced the first audio track",
