@@ -394,9 +394,8 @@ class PlayerActivity : ComponentActivity() {
             try {
                 p.setMediaSource(
                     buildSource(MediaItem.fromUri(streamUrl), streamUrl, factory),
-                    positionMs,
-                    0,
                 )
+                if (positionMs > 0) p.seekTo(positionMs)
                 p.prepare()
                 p.playWhenReady = true
             } catch (t: Throwable) {
