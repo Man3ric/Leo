@@ -112,13 +112,13 @@ class BrowserHost(
         null
 
     @Volatile
-    @Volatile private var sniffedPlaylistUrl: String = ""
+    private var sniffedPlaylistUrl: String = ""
 
     @Volatile
-    @Volatile private var sniffedPlaylistHeaders: Map<String, String> = emptyMap()
+    private var sniffedPlaylistHeaders: Map<String, String> = emptyMap()
 
     @Volatile
-    @Volatile private var sniffedPlaylistAt: Long = 0L
+    private var sniffedPlaylistAt: Long = 0L
 
     private var lastHandoffAt: Long = 0L
     private var suppressHandoffUntil: Long = 0L
