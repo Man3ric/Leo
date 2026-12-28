@@ -769,6 +769,26 @@ silent, the built-in player is dropped per the user's call; the site
 player (MENU/BACK escape + keep-awake controls) is the fallback.
 Version 0.3.5 (code 12).
 
+**TV round ten (2026-12-25).** The 0.3.5 bail fired on the TV: "No sound in
+this stream" — i.e. the READY-state check found NO audio track group in
+the handed-off source at all. That datum overturns the firmware theory of
+rounds five–nine: the stream itself was video-only. Root cause: the
+playlist sniffer kept the LAST .m3u8/.mpd of the load, and HLS players
+fetch the master playlist first, then video-only rendition playlists — so
+ExoPlayer was dutifully playing a soundtrack-free variant, in READY state,
+with no audio track to select. (0.3.0's "sound" was the site's audio
+leaking from the paused page; the surface theories were chasing that
+shadow.) Fixes: (1) the sniffer keeps the FIRST playlist per page load
+(usually the master, which carries the audio renditions), resetting on
+page start and on page-URL change so SPA navigations repopulate it.
+(2) Failure fallback as requested: onPlayerError and the no-audio case
+now exit via `exitWithFailure()` — setResult(RESULT_FAILED), brief
+on-screen message, finish — and the browser latches the failed stream
+(query-free URL) and page in BrowserHost, never re-grabbing that film; a
+different film is unaffected. This ends the 60s-suppress-expiry loop that
+kept switching the user back into the broken player. (3) The READY
+diagnostics line now includes the stream URL tail. Version 0.3.6 (code 13).
+
 ### M2 — Playback (gate: 1080p fullscreen playback for 30 min, hardware decode confirmed)
 - Fullscreen video host + `onShowCustomView` handling, keep-awake
 - EME permission grant, DRM probe surfaced in the UI

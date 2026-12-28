@@ -179,6 +179,7 @@ class PlayerActivity : ComponentActivity() {
                         // Diagnostics are best-effort.
                     }
                     pokeControls(getString(R.string.player_error))
+                    exitWithFailure()
                 }
             },
         )
@@ -240,16 +241,15 @@ class PlayerActivity : ComponentActivity() {
             val groups = exo.currentTracks.groups
             val audioGroup = groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO }
             val videoGroup = groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO }
+            val streamTail = intent.getStringExtra(EXTRA_URL).orEmpty().takeLast(70)
             leoPrefs().recordFailure(
                 "Leo player ready: audio ${describeGroup(audioGroup)} · " +
-                    "video ${describeGroup(videoGroup)}",
+                    "video ${describeGroup(videoGroup)} · $streamTail",
             )
             if (audioGroup?.isSelected == true) return
             if (audioGroup == null) {
-                if (bailedOut) return
-                bailedOut = true
                 pokeControls(getString(R.string.player_no_audio))
-                handler.postDelayed({ finish() }, NO_AUDIO_EXIT_MILLIS)
+                exitWithFailure()
                 return
             }
             exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
@@ -258,6 +258,21 @@ class PlayerActivity : ComponentActivity() {
         } catch (t: Throwable) {
             // Diagnostics are best-effort.
         }
+    }
+
+    /**
+     * Hands the screen back to the site's player after a failure (no
+     * audio track in the stream, or a player error). The result tells
+     * the browser this was a failure, not a user exit, so it latches
+     * the film and will not grab it again — the site's player plays
+     * with sound, and being yanked back here every minute was worse
+     * than either player alone.
+     */
+    private fun exitWithFailure() {
+        if (bailedOut) return
+        bailedOut = true
+        setResult(RESULT_FAILED)
+        handler.postDelayed({ finish() }, FAILURE_EXIT_MILLIS)
     }
 
     /** One-line track summary for Diagnostics, e.g. "selected (video/avc)". */
@@ -508,12 +523,15 @@ class PlayerActivity : ComponentActivity() {
     }
 
     companion object {
+        /** Result code: playback failed; the browser must not re-grab this film. */
+        const val RESULT_FAILED = 1001
+
         const val EXTRA_URL = "url"
         const val EXTRA_POSITION_MS = "position_ms"
         const val EXTRA_HEADER_KEYS = "header_keys"
         const val EXTRA_HEADER_VALUES = "header_values"
 
-        private const val NO_AUDIO_EXIT_MILLIS = 1_800L
+        private const val FAILURE_EXIT_MILLIS = 1_800L
         private const val CONTROLS_VISIBLE_MILLIS = 3_000L
         private const val TICK_MILLIS = 250L
         private const val HOLD_SEEK_START_MILLIS = 600L

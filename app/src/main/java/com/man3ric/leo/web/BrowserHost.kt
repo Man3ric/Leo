@@ -123,6 +123,17 @@ class BrowserHost(
     private var lastHandoffAt: Long = 0L
     private var suppressHandoffUntil: Long = 0L
 
+    /** Stream (query-free) the Leo player last failed on; never re-grab it. */
+    private var failedStreamKey: String? = null
+
+    /** Page the Leo player last failed on; never re-grab from it. */
+    private var failedPageUrl: String? = null
+
+    private var lastHandoffUrl: String = ""
+
+    /** Page the current sniffed playlist belongs to (SPA-safe reset). */
+    private var sniffPageUrl: String? = null
+
     /**
      * Creates and configures the WebView. Call once per Activity.
      *
@@ -554,6 +565,10 @@ class BrowserHost(
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             if (url.startsWith("http")) lastUrl = url
+            sniffedPlaylistUrl = ""
+            sniffedPlaylistHeaders = emptyMap()
+            sniffedPlaylistAt = 0L
+            sniffPageUrl = url
             listener.onStateChanged(State.LOADING)
             listener.onProgress(0)
             // Fallback path for providers without document-start scripts.
@@ -821,13 +836,34 @@ class BrowserHost(
     }
 
     /**
+     * The Leo player came back with a failure (stream with no audio
+     * track, or a playback error). Latch the stream and the page so
+     * the handoff never grabs this film again: the site's own player
+     * is the fallback, and re-grabbing every suppress-window expiry
+     * turned the native player into a nuisance that stole the film
+     * every minute. A different film (different stream and page) is
+     * unaffected.
+     */
+    fun noteNativePlayerFailed() {
+        val key = streamKeyOf(lastHandoffUrl)
+        if (key.isNotBlank()) failedStreamKey = key
+        val page = webView?.url
+        if (!page.isNullOrBlank()) failedPageUrl = page
+    }
+
+    private fun streamKeyOf(url: String): String =
+        url.substringBefore('?').substringBefore('#')
+
+    /**
      * Polls the page for a playing <video> and hands it to the Leo player.
      *
      * The probe takes the largest video on the page. A direct media URL is
-     * handed over as-is; a blob: (MSE) URL cannot be, so the most recent
-     * playlist request the host sniffed (.m3u8/.mpd) is used instead — MSE
-     * players fetch their playlists over the network, where we can see
-     * them, and the headers they sent ride along.
+     * handed over as-is; a blob: (MSE) URL cannot be, so the first
+     * playlist request of this page load (.m3u8/.mpd) is used instead —
+     * usually the master playlist, which carries the audio renditions
+     * the later video-only variant playlists lack. MSE players fetch
+     * their playlists over the network, where we can see them, and the
+     * headers they sent ride along.
      */
     private fun startPolling(web: WebView) {
         web.postDelayed(
@@ -882,6 +918,15 @@ class BrowserHost(
             else -> return
         }
 
+        // A stream/page the Leo player already failed on stays with the
+        // site's player — no repeated grabbing.
+        val pageNow = webView?.url
+        if ((failedStreamKey != null && streamKeyOf(chosenUrl) == failedStreamKey) ||
+            (failedPageUrl != null && pageNow == failedPageUrl)) {
+            return
+        }
+
+        lastHandoffUrl = chosenUrl
         lastHandoffAt = now
         if (!headers.containsKey("User-Agent")) headers["User-Agent"] = plan.userAgent
         pauseWebVideos()
@@ -900,7 +945,15 @@ class BrowserHost(
         val url = request.url?.toString() ?: return
         val path = url.substringBefore('?').substringBefore('#').lowercase()
         if (!path.endsWith(".m3u8") && !path.endsWith(".mpd")) return
-        sniffedPlaylistUrl = url
+        // First playlist per page wins (see onVideoProbe): later ones are
+        // usually video-only renditions. A page change (including SPA
+        // navigation, which never fires onPageStarted) resets the slate.
+        val pageNow = webView?.url
+        if (pageNow != null && pageNow != sniffPageUrl) {
+            sniffPageUrl = pageNow
+            sniffedPlaylistUrl = ""
+        }
+        if (sniffedPlaylistUrl.isBlank()) sniffedPlaylistUrl = url
         sniffedPlaylistHeaders = try {
             HashMap(request.requestHeaders)
         } catch (t: Throwable) {

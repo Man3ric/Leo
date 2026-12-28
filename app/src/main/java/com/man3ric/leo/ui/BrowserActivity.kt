@@ -24,6 +24,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import com.man3ric.leo.R
 import com.man3ric.leo.core.BookmarkStore
 import com.man3ric.leo.core.CapabilityProbe
@@ -68,6 +69,15 @@ class BrowserActivity : ComponentActivity() {
     private var awaitingPlayerReturn = false
 
     private val handler = Handler(Looper.getMainLooper())
+
+    /** Learns how the Leo player visit ended; a failure latches the film to the site's player. */
+    private val playerLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == PlayerActivity.RESULT_FAILED) {
+            host.noteNativePlayerFailed()
+        }
+    }
 
     /** Tucks the toolbar away after a few seconds without a key press. */
     private val hideChromeRunnable = Runnable {
@@ -144,7 +154,7 @@ class BrowserActivity : ComponentActivity() {
         host.nativePlayerEnabled = prefs.preferNativePlayer
         host.onOpenNativePlayer = { url, positionMs, headers ->
             awaitingPlayerReturn = true
-            startActivity(
+            playerLauncher.launch(
                 Intent(this, PlayerActivity::class.java)
                     .putExtra(PlayerActivity.EXTRA_URL, url)
                     .putExtra(PlayerActivity.EXTRA_POSITION_MS, positionMs)
