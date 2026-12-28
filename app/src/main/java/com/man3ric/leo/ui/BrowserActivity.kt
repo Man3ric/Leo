@@ -70,14 +70,31 @@ class BrowserActivity : ComponentActivity() {
 
     private val handler = Handler(Looper.getMainLooper())
 
-    /** Learns how the Leo player visit ended; a failure latches the film to the site's player. */
+    /**
+     * Learns how the Leo player visit ended. A failure latches the film
+     * to the site's player; either way the result carries how far the
+     * film had played, so the site's player resumes at the same spot.
+     * (The position is applied in the callback on failure, and in
+     * [onResume] on a plain close.)
+     */
     private val playerLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) { result ->
+        playerReturnPositionMs = result.data?.getLongExtra(
+            PlayerActivity.EXTRA_POSITION_MS,
+            0L,
+        ) ?: 0L
         if (result.resultCode == PlayerActivity.RESULT_FAILED) {
-            host.noteNativePlayerFailed()
+            playerFailed = true
+            host.noteNativePlayerFailed(playerReturnPositionMs)
         }
     }
+
+    /** Position the Leo player reached, from its result; consumed when handled. */
+    private var playerReturnPositionMs = 0L
+
+    /** True when the player result was a failure already handled above. */
+    private var playerFailed = false
 
     /** Tucks the toolbar away after a few seconds without a key press. */
     private val hideChromeRunnable = Runnable {
@@ -526,9 +543,15 @@ class BrowserActivity : ComponentActivity() {
         applyImmersive()
         if (awaitingPlayerReturn) {
             // Back from the Leo player: give the web player a minute
-            // before the handoff may hijack it again.
+            // before the handoff may hijack it again, and resume it
+            // where Leo's left off (a failure already latched the film
+            // and resumed it, in the result callback above).
             awaitingPlayerReturn = false
-            host.noteNativePlayerClosed()
+            if (!playerFailed) {
+                host.noteNativePlayerClosed(playerReturnPositionMs)
+            }
+            playerFailed = false
+            playerReturnPositionMs = 0L
         }
         host.webView?.onResume()
         host.pokeRendering()

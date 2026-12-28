@@ -131,6 +131,24 @@ class BrowserHost(
 
     private var lastHandoffUrl: String = ""
 
+    /**
+     * Where the Leo player had got to when it handed the film back.
+     * Applied to the site's player at once, and kept for a few minutes
+     * in case the page had to reload (dead renderer) before its video
+     * element exists again.
+     */
+    private var pendingResumePositionMs: Long = 0L
+    private var pendingResumePageUrl: String = ""
+    private var pendingResumeDeadlineMs: Long = 0L
+
+    // Site-player audio-stall detection (decoded byte counters).
+    private var stallLastAudioBytes: Long = -1L
+    private var stallLastVideoBytes: Long = -1L
+    private var stallAudioLastChangeAt: Long = 0L
+    private var stallVideoLastChangeAt: Long = 0L
+    private var stallAudioSeen: Boolean = false
+    private var lastAudioNudgeAt: Long = 0L
+
     /** Page the current sniffed playlist belongs to (SPA-safe reset). */
     @Volatile private var sniffPageUrl: String? = null
 
@@ -840,9 +858,15 @@ class BrowserHost(
         callback?.onCustomViewHidden()
     }
 
-    /** The user just came back from the Leo player: do not re-hijack for a while. */
-    fun noteNativePlayerClosed() {
+    /**
+     * The user just came back from the Leo player: do not re-hijack for
+     * a while, and put the site's player back where Leo's left off —
+     * it was paused at the handoff spot, which reads as "the film
+     * restarted" otherwise.
+     */
+    fun noteNativePlayerClosed(positionMs: Long = 0L) {
         suppressHandoffUntil = SystemClock.elapsedRealtime() + HANDOFF_SUPPRESS_MILLIS
+        resumeWebVideoAt(positionMs)
     }
 
     /**
@@ -854,11 +878,14 @@ class BrowserHost(
      * every minute. A different film (different stream and page) is
      * unaffected.
      */
-    fun noteNativePlayerFailed() {
+    fun noteNativePlayerFailed(positionMs: Long = 0L) {
         val key = streamKeyOf(lastHandoffUrl)
         if (key.isNotBlank()) failedStreamKey = key
         val page = webView?.url
         if (!page.isNullOrBlank()) failedPageUrl = page
+        // The site's player takes over — at the spot Leo's reached,
+        // not back at the beginning.
+        resumeWebVideoAt(positionMs)
     }
 
     private fun streamKeyOf(url: String): String =
@@ -921,6 +948,13 @@ class BrowserHost(
         val paused = obj.optBoolean("p", true)
         val readyState = obj.optInt("r", 0)
         val positionSec = obj.optDouble("t", 0.0)
+        val durationSec = obj.optDouble("d", 0.0)
+        val audioBytes = obj.optLong("ab", -1L)
+        val videoBytes = obj.optLong("vb", -1L)
+        maybeApplyPendingResume(positionSec, readyState)
+        checkAudioStall(
+            audioBytes, videoBytes, paused, readyState, positionSec, durationSec,
+        )
         if (paused || readyState < 2) return
 
         val now = SystemClock.elapsedRealtime()
@@ -955,6 +989,127 @@ class BrowserHost(
         if (!headers.containsKey("User-Agent")) headers["User-Agent"] = plan.userAgent
         pauseWebVideos()
         onOpenNativePlayer?.invoke(chosenUrl, (positionSec * 1000).toLong(), headers)
+    }
+
+    /** Seeks the site's player to [positionMs] and plays; remembers it for a reload. */
+    private fun resumeWebVideoAt(positionMs: Long) {
+        val safeMs = positionMs.coerceAtLeast(0L)
+        pendingResumePositionMs = safeMs
+        pendingResumePageUrl = webView?.url.orEmpty()
+        pendingResumeDeadlineMs =
+            SystemClock.elapsedRealtime() + PENDING_RESUME_WINDOW_MILLIS
+        try {
+            webView?.evaluateJavascript(resumeVideoScript(safeMs), null)
+        } catch (t: Throwable) {
+            // The poll re-applies the pending resume when a video appears.
+        }
+    }
+
+    /** "Seek to N seconds and play" for the page's largest video. */
+    private fun resumeVideoScript(positionMs: Long): String {
+        val seconds = (positionMs / 1000).toString() + "." +
+            (positionMs % 1000).toString().padStart(3, '0')
+        return "(function(){try{var vs=document.querySelectorAll('video');var best=null;var ba=-1;" +
+            "for(var i=0;i<vs.length;i++){var v=vs[i];var r=v.getBoundingClientRect();" +
+            "var a=r.width*r.height;if(a>ba){ba=a;best=v;}}if(!best)return;" +
+            "var t=" + seconds + ";if(t>0&&(!isFinite(best.duration)||t<best.duration-2))" +
+            "{try{best.currentTime=t;}catch(e){}}" +
+            "try{var pr=best.play();if(pr&&pr.catch)pr.catch(function(){});}catch(e){}" +
+            "}catch(e){}})()"
+    }
+
+    /**
+     * Applies a remembered Leo-player position to the site's player once
+     * its video element is back (after a renderer-death reload, say).
+     * Runs from the poll, so it also validates page and deadline.
+     */
+    private fun maybeApplyPendingResume(positionSec: Double, readyState: Int) {
+        val targetMs = pendingResumePositionMs
+        if (targetMs <= 0) return
+        val now = SystemClock.elapsedRealtime()
+        val pageNow = webView?.url
+        if (now > pendingResumeDeadlineMs ||
+            (pageNow != null && pageNow != pendingResumePageUrl)
+        ) {
+            pendingResumePositionMs = 0L
+            return
+        }
+        if (readyState < 1) return
+        if (kotlin.math.abs(positionSec * 1000.0 - targetMs.toDouble()) <= 5_000.0) {
+            pendingResumePositionMs = 0L // Already there (the immediate seek landed).
+            return
+        }
+        try {
+            webView?.evaluateJavascript(resumeVideoScript(targetMs), null)
+        } catch (t: Throwable) {
+            return // Try again next poll.
+        }
+        pendingResumePositionMs = 0L
+    }
+
+    /**
+     * Works around the site player's dying-audio glitch: on some
+     * servers (Cinejoy's "Light" is the known one) the audio
+     * rendition's signed URL expires after minutes, the picture
+     * plays on in silence, and only a page reload (fresh URLs)
+     * brings the sound back. If decoded-audio bytes flatline while
+     * video keeps flowing, nudge the player 10s ahead — that forces
+     * a fresh fragment load, the same cure as the reload, without
+     * losing the film's place or the page itself.
+     */
+    private fun checkAudioStall(
+        audioBytes: Long,
+        videoBytes: Long,
+        paused: Boolean,
+        readyState: Int,
+        positionSec: Double,
+        durationSec: Double,
+    ) {
+        if (audioBytes < 0 || videoBytes < 0) return // Counters unsupported here.
+        val now = SystemClock.elapsedRealtime()
+        if (paused || readyState < 2) {
+            // Re-baseline while not playing: a pause is not a stall.
+            stallLastAudioBytes = audioBytes
+            stallLastVideoBytes = videoBytes
+            stallAudioLastChangeAt = now
+            stallVideoLastChangeAt = now
+            return
+        }
+        if (audioBytes > stallLastAudioBytes) {
+            if (stallLastAudioBytes >= 0) stallAudioSeen = true
+            stallLastAudioBytes = audioBytes
+            stallAudioLastChangeAt = now
+        } else if (audioBytes < stallLastAudioBytes) {
+            stallLastAudioBytes = audioBytes // Counter reset (new stream).
+            stallAudioLastChangeAt = now
+        }
+        if (videoBytes > stallLastVideoBytes) {
+            stallLastVideoBytes = videoBytes
+            stallVideoLastChangeAt = now
+        } else if (videoBytes < stallLastVideoBytes) {
+            stallLastVideoBytes = videoBytes
+            stallVideoLastChangeAt = now
+        }
+        val audioStalled = stallAudioSeen &&
+            now - stallAudioLastChangeAt > AUDIO_STALL_MILLIS &&
+            now - stallVideoLastChangeAt < AUDIO_STALL_MILLIS
+        val nearEnd = durationSec > 0 && durationSec - positionSec < 20.0
+        if (audioStalled && !nearEnd &&
+            now - lastAudioNudgeAt > AUDIO_NUDGE_COOLDOWN_MILLIS
+        ) {
+            lastAudioNudgeAt = now
+            stallAudioLastChangeAt = now // Give the nudge time to work.
+            try {
+                prefs.recordFailure("site player audio stall: nudged +10s")
+            } catch (t: Throwable) {
+                // Diagnostics are best-effort.
+            }
+            try {
+                webView?.evaluateJavascript(AUDIO_NUDGE_SCRIPT, null)
+            } catch (t: Throwable) {
+                // A nudge that fails to run changes nothing.
+            }
+        }
     }
 
     private fun pauseWebVideos() {
@@ -1038,6 +1193,15 @@ class BrowserHost(
         const val HANDOFF_SUPPRESS_MILLIS = 60_000L
         const val PLAYLIST_FRESH_MILLIS = 10 * 60_000L
 
+        /** How long a Leo-player return position waits for the site's video to reappear. */
+        const val PENDING_RESUME_WINDOW_MILLIS = 5 * 60_000L
+
+        /** Decoded-audio silence (with video flowing) that counts as a stall. */
+        const val AUDIO_STALL_MILLIS = 15_000L
+
+        /** Minimum gap between site-player audio-stall nudges. */
+        const val AUDIO_NUDGE_COOLDOWN_MILLIS = 120_000L
+
         val MEDIA_EXTENSIONS: List<String> =
             listOf(".m3u8", ".mpd", ".mp4", ".webm", ".mov", ".m4v")
 
@@ -1047,7 +1211,10 @@ class BrowserHost(
                 "for(var i=0;i<vs.length;i++){var v=vs[i];var r=v.getBoundingClientRect();" +
                 "var a=r.width*r.height;if(a>ba){ba=a;best=v;}}if(!best)return null;" +
                 "return {src:best.currentSrc||best.src||'',t:best.currentTime||0," +
-                "d:best.duration||0,p:best.paused,r:best.readyState};}catch(e){return null;}})()"
+                "d:best.duration||0,p:best.paused,r:best.readyState," +
+                "ab:(typeof best.webkitAudioDecodedByteCount==='number'?best.webkitAudioDecodedByteCount:-1)," +
+                "vb:(typeof best.webkitVideoDecodedByteCount==='number'?best.webkitVideoDecodedByteCount:-1)};" +
+                "}catch(e){return null;}})()"
 
         /**
          * Makes the page repaint: a resize event forces layout+paint in the
@@ -1062,5 +1229,12 @@ class BrowserHost(
         val PAUSE_VIDEOS_SCRIPT: String =
             "(function(){try{var vs=document.querySelectorAll('video');" +
                 "for(var i=0;i<vs.length;i++){try{vs[i].pause();}catch(e){}}}catch(e){}})()"
+
+        /** Forces the site's player onto fresh fragments (the audio-stall cure). */
+        val AUDIO_NUDGE_SCRIPT: String =
+            "(function(){try{var vs=document.querySelectorAll('video');var best=null;var ba=-1;" +
+                "for(var i=0;i<vs.length;i++){var v=vs[i];var r=v.getBoundingClientRect();" +
+                "var a=r.width*r.height;if(a>ba){ba=a;best=v;}}if(!best||best.paused)return;" +
+                "try{best.currentTime=best.currentTime+10;}catch(e){}})()"
     }
 }

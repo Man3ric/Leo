@@ -1,6 +1,7 @@
 package com.man3ric.leo.ui
 
 import android.content.Context
+import android.content.Intent
 import android.media.AudioManager
 import android.os.Bundle
 import android.os.Handler
@@ -42,7 +43,7 @@ import com.man3ric.leo.core.leoPrefs
  * seek, UP/DOWN change the volume, OK pauses, and the controls tuck
  * themselves away after a few seconds — the exact behaviours the site's
  * own player (designed for a mouse) could not offer. BACK or MENU leaves
- * and returns to the (paused) page.
+ * and returns to the page, which resumes the film where Leo's left off.
  */
 @androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
 class PlayerActivity : ComponentActivity() {
@@ -52,6 +53,27 @@ class PlayerActivity : ComponentActivity() {
 
     /** True once a no-audio stream has been handed back to the site player. */
     private var bailedOut = false
+
+    /** The stream we were handed, kept so a failed source can reload fresh. */
+    private var streamUrl: String = ""
+
+    /** HTTP factory for [streamUrl]; reloaded sources reuse it. */
+    private var httpFactory: DefaultHttpDataSource.Factory? = null
+
+    /** True once a READY state actually showed an audio track. */
+    private var hadAudioTrack = false
+
+    /** True once the one-time "does this stream have audio" check began. */
+    private var initialAudioCheckDone = false
+
+    /** Source-reload recoveries used since the last stretch of clean playback. */
+    private var recoveryAttempts = 0
+
+    /** Clean-playback grace that resets [recoveryAttempts]. */
+    private val resetRecoveryRunnable = Runnable { recoveryAttempts = 0 }
+
+    /** One-time recheck of the audio audit, in case tracks settled late. */
+    private val initialAudioRecheckRunnable = Runnable { recheckAudioAtStart() }
 
     /** Whether playback was running when the activity was last paused. */
     private var wasPlaying = false
@@ -130,6 +152,8 @@ class PlayerActivity : ComponentActivity() {
             return
         }
 
+        streamUrl = url
+
         val headers = intentHeaders()
         try {
             val cookies = CookieManager.getInstance().getCookie(url)
@@ -145,6 +169,7 @@ class PlayerActivity : ComponentActivity() {
             .setUserAgent(userAgent)
             .setDefaultRequestProperties(HashMap(headers))
             .setAllowCrossProtocolRedirects(true)
+        this.httpFactory = httpFactory
 
         val exo = ExoPlayer.Builder(this).build()
         exo.addListener(
@@ -156,6 +181,13 @@ class PlayerActivity : ComponentActivity() {
                             seekVirtualMs = -1L
                             pokeControls()
                             ensureAudioTrack()
+                            // A stretch of clean playback earns a fresh
+                            // recovery budget for the next failure.
+                            handler.removeCallbacks(resetRecoveryRunnable)
+                            handler.postDelayed(
+                                resetRecoveryRunnable,
+                                RECOVERY_RESET_MILLIS,
+                            )
                         }
 
                         Player.STATE_ENDED -> {
@@ -178,8 +210,10 @@ class PlayerActivity : ComponentActivity() {
                     } catch (t: Throwable) {
                         // Diagnostics are best-effort.
                     }
-                    pokeControls(getString(R.string.player_error))
-                    exitWithFailure()
+                    // The site player survives errors like this by
+                    // re-fetching its stream; do the same (bounded)
+                    // instead of quitting on the first one.
+                    recoverFromError("player error: ${error.errorCodeName}")
                 }
             },
         )
@@ -232,8 +266,10 @@ class PlayerActivity : ComponentActivity() {
      *    unselected, silently, when it cannot prove decoder support.
      * 2. If the stream we were handed has no audio track at all,
      *    return to the site's player instead of playing silent video.
-     *    Returning also starts the browser's post-player suppress
-     *    window, so the handoff will not immediately re-trigger.
+     *    That verdict is one-time-only, at the first READY (with a
+     *    short recheck): audio that vanishes later is a dying audio
+     *    URL, and reloading the source — see [recoverFromError] — is
+     *    the cure, not quitting.
      */
     private fun ensureAudioTrack() {
         val exo = player ?: return
@@ -241,23 +277,133 @@ class PlayerActivity : ComponentActivity() {
             val groups = exo.currentTracks.groups
             val audioGroup = groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO }
             val videoGroup = groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO }
-            val streamTail = intent.getStringExtra(EXTRA_URL).orEmpty().takeLast(70)
+            val streamTail = streamUrl.takeLast(70)
             leoPrefs().recordFailure(
                 "Leo player ready: audio ${describeGroup(audioGroup)} · " +
                     "video ${describeGroup(videoGroup)} · $streamTail",
             )
-            if (audioGroup?.isSelected == true) return
-            if (audioGroup == null) {
-                pokeControls(getString(R.string.player_no_audio))
-                exitWithFailure()
+            if (audioGroup != null) {
+                hadAudioTrack = true
+                if (!audioGroup.isSelected) selectAudioTrack(audioGroup)
                 return
             }
+            // No audio track in the current track list.
+            when {
+                hadAudioTrack -> {
+                    // It was here and vanished mid-film (an expired
+                    // audio-rendition URL is the usual suspect): reload
+                    // the source at this position to fetch fresh
+                    // playlist URLs instead of quitting on the spot.
+                    pokeControls(getString(R.string.player_recovering))
+                    recoverFromError("audio track vanished")
+                }
+
+                !initialAudioCheckDone -> {
+                    // First READY of this stream: the track list may
+                    // still be settling, so give it one short recheck
+                    // before deciding this stream has no sound at all.
+                    initialAudioCheckDone = true
+                    handler.postDelayed(
+                        initialAudioRecheckRunnable,
+                        INITIAL_AUDIO_RECHECK_MILLIS,
+                    )
+                }
+
+                else -> Unit // The recheck owns the no-audio verdict.
+            }
+        } catch (t: Throwable) {
+            // Diagnostics are best-effort.
+        }
+    }
+
+    /** The one short-delay verdict on a stream that showed no audio at first READY. */
+    private fun recheckAudioAtStart() {
+        val exo = player ?: return
+        if (bailedOut) return
+        try {
+            val audioGroup = exo.currentTracks.groups
+                .firstOrNull { it.type == C.TRACK_TYPE_AUDIO }
+            if (audioGroup != null) {
+                hadAudioTrack = true
+                if (!audioGroup.isSelected) selectAudioTrack(audioGroup)
+            } else if (!hadAudioTrack) {
+                pokeControls(getString(R.string.player_no_audio))
+                exitWithFailure()
+            }
+        } catch (t: Throwable) {
+            // Diagnostics are best-effort.
+        }
+    }
+
+    /** Forces the given audio track on; the default selector can leave it off. */
+    private fun selectAudioTrack(audioGroup: Tracks.Group) {
+        val exo = player ?: return
+        try {
             exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
                 .setOverrideForType(TrackSelectionOverride(audioGroup.mediaTrackGroup, 0))
                 .build()
         } catch (t: Throwable) {
+            // Selection is best-effort; a later READY retries.
+        }
+    }
+
+    /** Where playback has got to, safe to hand back to the browser. */
+    private fun currentPositionSafe(): Long {
+        val exo = player ?: return 0L
+        val pos = if (seekVirtualMs >= 0) seekVirtualMs else exo.currentPosition
+        return if (pos < 0) 0L else pos
+    }
+
+    /**
+     * Reloads the stream at the current position — a fresh manifest
+     * fetch, like the site player's own error recovery — up to
+     * [MAX_RECOVERY_ATTEMPTS] times in a row (a stretch of clean
+     * playback resets the count). Only when reloading keeps failing
+     * does the film go back to the site's player, at this position.
+     */
+    private fun recoverFromError(reason: String) {
+        player ?: return
+        if (bailedOut) return
+        val factory = httpFactory
+        if (streamUrl.isBlank() || factory == null) {
+            pokeControls(getString(R.string.player_error))
+            exitWithFailure()
+            return
+        }
+        if (recoveryAttempts >= MAX_RECOVERY_ATTEMPTS) {
+            pokeControls(getString(R.string.player_error))
+            exitWithFailure()
+            return
+        }
+        recoveryAttempts++
+        val positionMs = currentPositionSafe()
+        seekVirtualMs = -1L
+        try {
+            leoPrefs().recordFailure(
+                "Leo player recovering ($recoveryAttempts/$MAX_RECOVERY_ATTEMPTS) " +
+                    "after $reason at ${positionMs}ms",
+            )
+        } catch (t: Throwable) {
             // Diagnostics are best-effort.
         }
+        pokeControls(getString(R.string.player_recovering))
+        val delayMs = RECOVERY_BASE_DELAY_MILLIS shl (recoveryAttempts - 1)
+        handler.postDelayed({
+            val p = player ?: return@postDelayed
+            if (bailedOut) return@postDelayed
+            try {
+                p.setMediaSource(
+                    buildSource(MediaItem.fromUri(streamUrl), streamUrl, factory),
+                    positionMs,
+                    0,
+                )
+                p.prepare()
+                p.playWhenReady = true
+            } catch (t: Throwable) {
+                pokeControls(getString(R.string.player_error))
+                exitWithFailure()
+            }
+        }, delayMs)
     }
 
     /**
@@ -271,7 +417,12 @@ class PlayerActivity : ComponentActivity() {
     private fun exitWithFailure() {
         if (bailedOut) return
         bailedOut = true
-        setResult(RESULT_FAILED)
+        // Hand the position back too, so the site's player resumes the
+        // film where Leo's gave up instead of restarting it.
+        setResult(
+            RESULT_FAILED,
+            Intent().putExtra(EXTRA_POSITION_MS, currentPositionSafe()),
+        )
         handler.postDelayed({ finish() }, FAILURE_EXIT_MILLIS)
     }
 
@@ -296,6 +447,12 @@ class PlayerActivity : ComponentActivity() {
         val exo = player
         when (keyCode) {
             KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_MENU -> {
+                // Tell the browser where the film had got to, so its
+                // player picks up there rather than from the start.
+                setResult(
+                    RESULT_OK,
+                    Intent().putExtra(EXTRA_POSITION_MS, currentPositionSafe()),
+                )
                 finish()
                 return true
             }
@@ -532,6 +689,10 @@ class PlayerActivity : ComponentActivity() {
         const val EXTRA_HEADER_VALUES = "header_values"
 
         private const val FAILURE_EXIT_MILLIS = 1_800L
+        private const val MAX_RECOVERY_ATTEMPTS = 3
+        private const val RECOVERY_BASE_DELAY_MILLIS = 1_000L
+        private const val RECOVERY_RESET_MILLIS = 20_000L
+        private const val INITIAL_AUDIO_RECHECK_MILLIS = 2_500L
         private const val CONTROLS_VISIBLE_MILLIS = 3_000L
         private const val TICK_MILLIS = 250L
         private const val HOLD_SEEK_START_MILLIS = 600L

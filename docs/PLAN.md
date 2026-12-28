@@ -802,6 +802,30 @@ sniffed playlist belonging to the current page, and the sniffer body is
 wrapped in try/catch so it can never kill a load again. Version 0.3.7
 (code 14).
 
+**TV round twelve (2026-12-25) — recovery instead of quitting.** 0.3.7
+played with picture and sound at last, but two failure paths still quit
+mid-film: `ensureAudioTrack()` bailed with "No sound in this stream" on
+every READY (so audio vanishing at a rebuffer — about 2 minutes in —
+quit the film), and `onPlayerError` exited on the first error. Same
+root cause as the site player's own 6–10-minute audio cut-outs:
+Cinejoy's separate audio rendition rides a short-lived signed URL;
+when it dies, the site player recovers by re-fetching fresh playlist
+URLs while Leo just quit — and the site player then restarted the film
+from 0 ("the whole site reloaded"), because nothing resumed it at
+Leo's position. Fixes: (1) the no-audio bail is one-time-only at the
+first READY (2.5s recheck); audio vanishing later, and any player
+error, reload the source at the current position — the site player's
+own cure — up to 3 attempts with backoff, resetting after 20s of clean
+playback; only then hand back with "Couldn't play this stream".
+(2) The player returns its position on every exit; the browser seeks
+the site player there and plays (immediately, or via a 5-minute
+pending resume the poll applies if the page had to reload).
+(3) Site-player audio-stall workaround: the probe also reports
+`webkitAudioDecodedByteCount`/`webkitVideoDecodedByteCount`; if audio
+bytes flatline ~15s while video flows (audio having flowed before), the
+site player is nudged +10s to force fresh fragments (120s cooldown).
+Version 0.3.8 (code 15).
+
 ### M2 — Playback (gate: 1080p fullscreen playback for 30 min, hardware decode confirmed)
 - Fullscreen video host + `onShowCustomView` handling, keep-awake
 - EME permission grant, DRM probe surfaced in the UI
