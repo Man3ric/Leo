@@ -22,7 +22,10 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.exoplayer.source.dash.DashMediaSource
+import androidx.media3.exoplayer.source.hls.HlsMediaSource
 import com.man3ric.leo.R
 
 /**
@@ -124,9 +127,7 @@ class PlayerActivity : ComponentActivity() {
             .setDefaultRequestProperties(HashMap(headers))
             .setAllowCrossProtocolRedirects(true)
 
-        val exo = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(this, httpFactory))
-            .build()
+        val exo = ExoPlayer.Builder(this).build()
         exo.addListener(
             object : Player.Listener {
                 override fun onPlaybackStateChanged(playbackState: Int) {
@@ -147,13 +148,27 @@ class PlayerActivity : ComponentActivity() {
                 }
             },
         )
-        exo.setMediaItem(MediaItem.fromUri(url))
+        exo.setMediaSource(buildSource(MediaItem.fromUri(url), url, httpFactory))
         val startMs = intent.getLongExtra(EXTRA_POSITION_MS, 0L)
         if (startMs > 0) exo.seekTo(startMs)
         exo.prepare()
         exo.playWhenReady = true
         player = exo
         bindSurface()
+    }
+
+    /** HLS/DASH/progressive, picked by the stream's own extension. */
+    private fun buildSource(
+        item: MediaItem,
+        url: String,
+        httpFactory: DefaultHttpDataSource.Factory,
+    ): MediaSource {
+        val path = url.substringBefore('?').substringBefore('#').lowercase()
+        return when {
+            path.endsWith(".mpd") -> DashMediaSource.Factory(httpFactory).createMediaSource(item)
+            path.endsWith(".m3u8") -> HlsMediaSource.Factory(httpFactory).createMediaSource(item)
+            else -> ProgressiveMediaSource.Factory(httpFactory).createMediaSource(item)
+        }
     }
 
     private fun bindSurface() {

@@ -148,11 +148,11 @@ class BrowserActivity : ComponentActivity() {
                 Intent(this, PlayerActivity::class.java)
                     .putExtra(PlayerActivity.EXTRA_URL, url)
                     .putExtra(PlayerActivity.EXTRA_POSITION_MS, positionMs)
-                    .putStringArrayExtra(
+                    .putExtra(
                         PlayerActivity.EXTRA_HEADER_KEYS,
                         headers.keys.toTypedArray(),
                     )
-                    .putStringArrayExtra(
+                    .putExtra(
                         PlayerActivity.EXTRA_HEADER_VALUES,
                         headers.values.toTypedArray(),
                     ),
