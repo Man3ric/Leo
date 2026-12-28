@@ -24,8 +24,8 @@ android {
         applicationId = "com.man3ric.leo"
         minSdk = 30
         targetSdk = 35
-        versionCode = 15
-        versionName = "0.3.8"
+        versionCode = 16
+        versionName = "0.3.9"
 
         // One language, one locale. Translations add APK bytes and nothing else.
         resourceConfigurations += listOf("en")

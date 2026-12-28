@@ -826,6 +826,21 @@ bytes flatline ~15s while video flows (audio having flowed before), the
 site player is nudged +10s to force fresh fragments (120s cooldown).
 Version 0.3.8 (code 15).
 
+**TV round thirteen (2026-12-25) — recovery ladder v2.** 0.3.8's
+reload-first recovery froze on the last frame ("Recovering the
+stream…" stuck, once black): re-loading the source at the exact
+failing position hung in BUFFERING — no error fired, so no further
+attempt ever ran. The user's manual fix worked every time: seek
+forward ~10s, pause a couple of seconds, play. Recovery is now a
+ladder mirroring that: (1) audio-vanish → seek +10s (end-clamped),
+brief pause, auto-play, on the existing source; (2) a 12s watchdog
+(only while play-when-ready, and requiring actual audio tracks)
+escalates to a full source reload — fresh HTTP factory and cookie,
+prepare then seek +2s; (3) a second watchdog failure hands the film
+back (resume-at-position unchanged). Player errors enter at rung 2.
+Clean playback (READY + 20s) resets the ladder; user pause/seek/OK
+cancel the rung-1 auto-play. Version 0.3.9 (code 16).
+
 ### M2 — Playback (gate: 1080p fullscreen playback for 30 min, hardware decode confirmed)
 - Fullscreen video host + `onShowCustomView` handling, keep-awake
 - EME permission grant, DRM probe surfaced in the UI

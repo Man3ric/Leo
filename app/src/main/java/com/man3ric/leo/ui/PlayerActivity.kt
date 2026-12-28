@@ -57,8 +57,8 @@ class PlayerActivity : ComponentActivity() {
     /** The stream we were handed, kept so a failed source can reload fresh. */
     private var streamUrl: String = ""
 
-    /** HTTP factory for [streamUrl]; reloaded sources reuse it. */
-    private var httpFactory: DefaultHttpDataSource.Factory? = null
+    /** Handoff headers for [streamUrl] (UA/cookie re-derived per load). */
+    private var streamHeaders: MutableMap<String, String> = mutableMapOf()
 
     /** True once a READY state actually showed an audio track. */
     private var hadAudioTrack = false
@@ -66,11 +66,41 @@ class PlayerActivity : ComponentActivity() {
     /** True once the one-time "does this stream have audio" check began. */
     private var initialAudioCheckDone = false
 
-    /** Source-reload recoveries used since the last stretch of clean playback. */
-    private var recoveryAttempts = 0
+    /**
+     * Recovery ladder rung: 0 = none, 1 = seek-nudge in progress,
+     * 2 = source reload in progress. Advanced by the watchdog when a
+     * rung makes no progress; reset after clean playback.
+     */
+    private var recoveryRung = 0
 
-    /** Clean-playback grace that resets [recoveryAttempts]. */
-    private val resetRecoveryRunnable = Runnable { recoveryAttempts = 0 }
+    /** True while the seek-nudge's brief pause awaits its auto-play. */
+    private var recoveryPausePending = false
+
+    /** Clean-playback grace that resets the recovery ladder. */
+    private val resetRecoveryRunnable = Runnable { recoveryRung = 0 }
+
+    /** Plays again after the seek-nudge's brief pause (the manual fix, automated). */
+    private val playAfterPauseRunnable = Runnable {
+        if (recoveryPausePending) {
+            recoveryPausePending = false
+            try {
+                player?.play()
+            } catch (t: Throwable) {
+                // Staying paused is safe; OK resumes.
+            }
+        }
+    }
+
+    /** Escalates the recovery ladder if a rung makes no real progress. */
+    private val recoveryWatchdogRunnable = Runnable {
+        if (bailedOut || recoveryRung == 0) return@Runnable
+        val exo = player ?: return@Runnable
+        if (!exo.playWhenReady) return@Runnable // User paused: leave it alone.
+        val hasAudio = exo.currentTracks.groups.any { it.type == C.TRACK_TYPE_AUDIO }
+        if (!(exo.isPlaying && hasAudio)) {
+            advanceRecovery("no progress")
+        }
+    }
 
     /** One-time recheck of the audio audit, in case tracks settled late. */
     private val initialAudioRecheckRunnable = Runnable { recheckAudioAtStart() }
@@ -153,23 +183,9 @@ class PlayerActivity : ComponentActivity() {
         }
 
         streamUrl = url
+        streamHeaders = HashMap(intentHeaders())
 
-        val headers = intentHeaders()
-        try {
-            val cookies = CookieManager.getInstance().getCookie(url)
-            if (!cookies.isNullOrBlank() && !headers.containsKey("Cookie")) {
-                headers["Cookie"] = cookies
-            }
-        } catch (t: Throwable) {
-            // Cookies are a nice-to-have; the stream may not need them.
-        }
-        val userAgent = headers.remove("User-Agent") ?: FALLBACK_USER_AGENT
-
-        val httpFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent(userAgent)
-            .setDefaultRequestProperties(HashMap(headers))
-            .setAllowCrossProtocolRedirects(true)
-        this.httpFactory = httpFactory
+        val httpFactory = buildHttpFactory()
 
         val exo = ExoPlayer.Builder(this).build()
         exo.addListener(
@@ -210,10 +226,13 @@ class PlayerActivity : ComponentActivity() {
                     } catch (t: Throwable) {
                         // Diagnostics are best-effort.
                     }
-                    // The site player survives errors like this by
-                    // re-fetching its stream; do the same (bounded)
-                    // instead of quitting on the first one.
-                    recoverFromError("player error: ${error.errorCodeName}")
+                    // Errors enter the recovery ladder at the reload
+                    // rung (a seek alone cannot revive an errored
+                    // player); the watchdog escalates from there.
+                    triggerRecovery(
+                        "player error: ${error.errorCodeName}",
+                        seekNudgeFirst = false,
+                    )
                 }
             },
         )
@@ -291,11 +310,9 @@ class PlayerActivity : ComponentActivity() {
             when {
                 hadAudioTrack -> {
                     // It was here and vanished mid-film (an expired
-                    // audio-rendition URL is the usual suspect): reload
-                    // the source at this position to fetch fresh
-                    // playlist URLs instead of quitting on the spot.
-                    pokeControls(getString(R.string.player_recovering))
-                    recoverFromError("audio track vanished")
+                    // audio-rendition URL is the usual suspect): run
+                    // the recovery ladder instead of quitting on the spot.
+                    triggerRecovery("audio track vanished", seekNudgeFirst = true)
                 }
 
                 !initialAudioCheckDone -> {
@@ -355,54 +372,140 @@ class PlayerActivity : ComponentActivity() {
     }
 
     /**
-     * Reloads the stream at the current position — a fresh manifest
-     * fetch, like the site player's own error recovery — up to
-     * [MAX_RECOVERY_ATTEMPTS] times in a row (a stretch of clean
-     * playback resets the count). Only when reloading keeps failing
-     * does the film go back to the site's player, at this position.
+     * Recovery ladder, entered when playback breaks mid-film. Rung 1
+     * mimics the manual fix that works on this TV — seek a little way
+     * forward, pause a moment, play again — on the existing source.
+     * Rung 2 reloads the source (fresh factory and cookie, prepare,
+     * then seek). A watchdog escalates when a rung makes no progress,
+     * and the last rung hands the film back to the site's player, so
+     * recovery can never sit frozen on "Recovering…" forever.
      */
-    private fun recoverFromError(reason: String) {
-        player ?: return
+    private fun triggerRecovery(reason: String, seekNudgeFirst: Boolean) {
         if (bailedOut) return
-        val factory = httpFactory
-        if (streamUrl.isBlank() || factory == null) {
+        when {
+            recoveryRung == 0 -> {
+                pokeControls(getString(R.string.player_recovering))
+                recordRecoveryFailure(reason)
+                if (seekNudgeFirst) {
+                    recoveryRung = 1
+                    seekNudgeRecovery()
+                } else {
+                    recoveryRung = 2
+                    reloadRecovery()
+                }
+                scheduleWatchdog()
+            }
+
+            !seekNudgeFirst -> advanceRecovery(reason)
+
+            else -> scheduleWatchdog()
+        }
+    }
+
+    private fun advanceRecovery(reason: String) {
+        if (bailedOut || recoveryRung == 0) return
+        if (recoveryRung == 1) {
+            recoveryRung = 2
+            pokeControls(getString(R.string.player_recovering))
+            recordRecoveryFailure(reason)
+            reloadRecovery()
+            scheduleWatchdog()
+        } else {
             pokeControls(getString(R.string.player_error))
             exitWithFailure()
-            return
         }
-        if (recoveryAttempts >= MAX_RECOVERY_ATTEMPTS) {
-            pokeControls(getString(R.string.player_error))
-            exitWithFailure()
-            return
-        }
-        recoveryAttempts++
-        val positionMs = currentPositionSafe()
-        seekVirtualMs = -1L
+    }
+
+    private fun recordRecoveryFailure(reason: String) {
         try {
             leoPrefs().recordFailure(
-                "Leo player recovering ($recoveryAttempts/$MAX_RECOVERY_ATTEMPTS) " +
-                    "after $reason at ${positionMs}ms",
+                "Leo player recovering after $reason at ${currentPositionSafe()}ms",
             )
         } catch (t: Throwable) {
             // Diagnostics are best-effort.
         }
-        pokeControls(getString(R.string.player_recovering))
-        val delayMs = RECOVERY_BASE_DELAY_MILLIS shl (recoveryAttempts - 1)
-        handler.postDelayed({
-            val p = player ?: return@postDelayed
-            if (bailedOut) return@postDelayed
-            try {
-                p.setMediaSource(
-                    buildSource(MediaItem.fromUri(streamUrl), streamUrl, factory),
-                )
-                if (positionMs > 0) p.seekTo(positionMs)
-                p.prepare()
-                p.playWhenReady = true
-            } catch (t: Throwable) {
-                pokeControls(getString(R.string.player_error))
-                exitWithFailure()
+    }
+
+    private fun scheduleWatchdog() {
+        handler.removeCallbacks(recoveryWatchdogRunnable)
+        handler.postDelayed(recoveryWatchdogRunnable, RECOVERY_WATCHDOG_MILLIS)
+    }
+
+    /** Cancels the seek-nudge's pending auto-play (the user took over). */
+    private fun cancelRecoveryPause() {
+        if (recoveryPausePending) {
+            recoveryPausePending = false
+            handler.removeCallbacks(playAfterPauseRunnable)
+        }
+    }
+
+    /** Rung 1: skip the poisoned spot on the existing source, pause, replay. */
+    private fun seekNudgeRecovery() {
+        val exo = player ?: return
+        val base = currentPositionSafe()
+        seekVirtualMs = -1L
+        val target = recoveryTarget(base + RECOVERY_SEEK_MS)
+        try {
+            exo.seekTo(target)
+            exo.pause()
+            recoveryPausePending = true
+            handler.removeCallbacks(playAfterPauseRunnable)
+            handler.postDelayed(playAfterPauseRunnable, RECOVERY_PAUSE_PLAY_MILLIS)
+        } catch (t: Throwable) {
+            // The watchdog escalates if this did not take.
+        }
+    }
+
+    /** Rung 2: fresh source (fresh cookie too), prepare, then seek past the spot. */
+    private fun reloadRecovery() {
+        val base = currentPositionSafe()
+        seekVirtualMs = -1L
+        val target = recoveryTarget(base + RECOVERY_RELOAD_SKIP_MS)
+        reloadSourceAt(target)
+    }
+
+    private fun reloadSourceAt(positionMs: Long) {
+        val exo = player ?: return
+        try {
+            val factory = buildHttpFactory()
+            exo.setMediaSource(
+                buildSource(MediaItem.fromUri(streamUrl), streamUrl, factory),
+            )
+            exo.prepare()
+            if (positionMs > 0) exo.seekTo(positionMs)
+            exo.playWhenReady = true
+        } catch (t: Throwable) {
+            pokeControls(getString(R.string.player_error))
+            exitWithFailure()
+        }
+    }
+
+    /** [unclamped] pulled back from the very end, like a seek. */
+    private fun recoveryTarget(unclamped: Long): Long {
+        val duration = player?.duration ?: C.TIME_UNSET
+        if (duration == C.TIME_UNSET || duration <= 0) {
+            return unclamped.coerceAtLeast(0L)
+        }
+        return minOf(unclamped, maxOf(0L, duration - SEEK_END_GUARD_MILLIS))
+            .coerceAtLeast(0L)
+    }
+
+    /** A factory for [streamUrl] with a freshly-read cookie (cookies rotate). */
+    private fun buildHttpFactory(): DefaultHttpDataSource.Factory {
+        val headers = HashMap(streamHeaders)
+        try {
+            val cookies = CookieManager.getInstance().getCookie(streamUrl)
+            if (!cookies.isNullOrBlank() && !headers.containsKey("Cookie")) {
+                headers["Cookie"] = cookies
             }
-        }, delayMs)
+        } catch (t: Throwable) {
+            // Cookies are a nice-to-have; the stream may not need them.
+        }
+        val userAgent = headers.remove("User-Agent") ?: FALLBACK_USER_AGENT
+        return DefaultHttpDataSource.Factory()
+            .setUserAgent(userAgent)
+            .setDefaultRequestProperties(headers)
+            .setAllowCrossProtocolRedirects(true)
     }
 
     /**
@@ -460,6 +563,7 @@ class PlayerActivity : ComponentActivity() {
             KeyEvent.KEYCODE_ENTER,
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
             -> {
+                cancelRecoveryPause()
                 if (exo != null) {
                     if (ended) {
                         ended = false
@@ -487,6 +591,7 @@ class PlayerActivity : ComponentActivity() {
             }
 
             KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_STOP -> {
+                cancelRecoveryPause()
                 exo?.pause()
                 pokeControls(getString(R.string.player_glyph_pause))
                 return true
@@ -524,6 +629,7 @@ class PlayerActivity : ComponentActivity() {
     private fun startHoldSeek(direction: Int, isInitialPress: Boolean) {
         holdSeekDirection = direction
         if (!isInitialPress) return
+        cancelRecoveryPause()
         holdSeekStartedAtMs = SystemClock.elapsedRealtime()
         seekVirtualMs = -1L
         seekStep(direction * PlayerTime.holdStepMillis(0))
@@ -688,9 +794,11 @@ class PlayerActivity : ComponentActivity() {
         const val EXTRA_HEADER_VALUES = "header_values"
 
         private const val FAILURE_EXIT_MILLIS = 1_800L
-        private const val MAX_RECOVERY_ATTEMPTS = 3
-        private const val RECOVERY_BASE_DELAY_MILLIS = 1_000L
         private const val RECOVERY_RESET_MILLIS = 20_000L
+        private const val RECOVERY_SEEK_MS = 10_000L
+        private const val RECOVERY_RELOAD_SKIP_MS = 2_000L
+        private const val RECOVERY_PAUSE_PLAY_MILLIS = 1_500L
+        private const val RECOVERY_WATCHDOG_MILLIS = 12_000L
         private const val INITIAL_AUDIO_RECHECK_MILLIS = 2_500L
         private const val CONTROLS_VISIBLE_MILLIS = 3_000L
         private const val TICK_MILLIS = 250L
