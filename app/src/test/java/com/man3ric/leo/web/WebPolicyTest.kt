@@ -69,6 +69,27 @@ class WebPolicyTest {
     }
 
     @Test
+    fun `algorithmic darkening is a turbo only extra`() {
+        // Darkening can force full-page repaints; on a weak board that is
+        // jank in exchange for a cosmetic. Turbo has RAM and GPU to spare.
+        assertFalse(SettingsPolicy.plan(DeviceProfile.CONSERVATIVE).allowAlgorithmicDarkening)
+        assertFalse(SettingsPolicy.plan(DeviceProfile.BALANCED).allowAlgorithmicDarkening)
+        assertTrue(SettingsPolicy.plan(DeviceProfile.TURBO).allowAlgorithmicDarkening)
+    }
+
+    @Test
+    fun `remote navigation and reduced motion are plan choices`() {
+        assertTrue(SettingsPolicy.plan(DeviceProfile.BALANCED).dpadNavigationEnabled)
+        assertFalse(
+            SettingsPolicy.plan(DeviceProfile.BALANCED, dpadNavigation = false).dpadNavigationEnabled,
+        )
+        assertFalse(SettingsPolicy.plan(DeviceProfile.BALANCED).reduceMotion)
+        assertTrue(
+            SettingsPolicy.plan(DeviceProfile.BALANCED, reduceMotion = true).reduceMotion,
+        )
+    }
+
+    @Test
     fun `the user agent matches the installed provider version`() {
         val plan = SettingsPolicy.plan(DeviceProfile.BALANCED, providerVersion = "122.0.6261.119")
         assertTrue(plan.userAgent.contains("Chrome/122.0.0.0"))
@@ -131,5 +152,14 @@ class WebPolicyTest {
         assertTrue(script.contains("'randomUUID'"))
         assertTrue(script.contains("'findLast'"))
         assertTrue(script.contains("'canParse'"))
+    }
+
+    @Test
+    fun `the reduced motion script flattens css animation`() {
+        val script = Shim.reducedMotionScript()
+        assertTrue(script.contains("__leoMotion"))
+        assertTrue(script.contains("animation-duration:0.01ms"))
+        assertTrue(script.contains("transition-duration:0.01ms"))
+        assertTrue(script.contains("scroll-behavior:auto"))
     }
 }

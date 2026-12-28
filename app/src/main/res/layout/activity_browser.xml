@@ -1,221 +1,257 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!--
+  The browser screen, app-style: the page owns the whole screen and the
+  toolbar floats over it, hidden until the remote's MENU button asks for it.
+
+  The toolbar used to be a pair of bars above the page, which meant every
+  show/hide resized the WebView and forced the page to re-lay-out — visible
+  jank on a weak TV. As an overlay it appears and disappears without the
+  page even noticing.
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/leo_bg"
-    android:orientation="vertical">
+    android:background="@color/leo_bg">
 
-    <!-- Toolbar: navigation cluster on the left, URL field in the middle. -->
-    <LinearLayout
+    <!-- The page. Always exactly one WebView, always full-screen. -->
+    <FrameLayout
+        android:id="@+id/content_root"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="@color/leo_surface"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="@dimen/space_sm"
-        android:paddingTop="@dimen/space_sm"
-        android:paddingEnd="@dimen/space_sm"
-        android:paddingBottom="@dimen/space_sm">
+        android:layout_height="match_parent">
 
-        <Button
-            android:id="@+id/button_back"
-            android:layout_width="wrap_content"
-            android:layout_height="48dp"
-            android:layout_marginEnd="@dimen/space_xs"
-            android:background="@drawable/bg_button"
-            android:focusable="true"
-            android:minWidth="72dp"
-            android:text="@string/browser_back"
-            android:textColor="@color/leo_text"
-            android:textSize="@dimen/text_mono" />
-
-        <Button
-            android:id="@+id/button_forward"
-            android:layout_width="wrap_content"
-            android:layout_height="48dp"
-            android:layout_marginEnd="@dimen/space_xs"
-            android:background="@drawable/bg_button"
-            android:focusable="true"
-            android:minWidth="72dp"
-            android:text="@string/browser_forward"
-            android:textColor="@color/leo_text"
-            android:textSize="@dimen/text_mono" />
-
-        <Button
-            android:id="@+id/button_reload"
-            android:layout_width="wrap_content"
-            android:layout_height="48dp"
-            android:layout_marginEnd="@dimen/space_sm"
-            android:background="@drawable/bg_button"
-            android:focusable="true"
-            android:minWidth="72dp"
-            android:text="@string/browser_reload"
-            android:textColor="@color/leo_text"
-            android:textSize="@dimen/text_mono" />
-
-        <EditText
-            android:id="@+id/edit_url"
-            android:layout_width="0dp"
-            android:layout_height="48dp"
-            android:layout_weight="1"
-            android:background="@drawable/bg_field"
-            android:hint="@string/browser_url_hint"
-            android:imeOptions="actionGo"
-            android:importantForAutofill="no"
-            android:inputType="textUri"
-            android:maxLines="1"
-            android:paddingStart="@dimen/space_sm"
-            android:paddingEnd="@dimen/space_sm"
-            android:singleLine="true"
-            android:textColor="@color/leo_text"
-            android:textColorHint="@color/leo_text_dim"
-            android:textSize="@dimen/text_body" />
-
-        <Button
-            android:id="@+id/button_go"
-            android:layout_width="wrap_content"
-            android:layout_height="48dp"
-            android:layout_marginStart="@dimen/space_sm"
-            android:background="@drawable/bg_button"
-            android:focusable="true"
-            android:minWidth="72dp"
-            android:text="@string/browser_go"
-            android:textColor="@color/leo_text"
-            android:textSize="@dimen/text_mono" />
-    </LinearLayout>
+        <FrameLayout
+            android:id="@+id/web_container"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+    </FrameLayout>
 
     <!--
-      The second row holds the page actions. It scrolls sideways on a phone
-      and fits without scrolling on a TV.
+      The floating toolbar: two rows, hidden at boot. MENU (or INFO) on the
+      remote floats it over the page; it tucks itself away when idle.
     -->
-    <HorizontalScrollView
+    <LinearLayout
+        android:id="@+id/chrome_bar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/leo_surface"
-        android:scrollbars="none">
+        android:background="@color/leo_surface_translucent"
+        android:elevation="8dp"
+        android:orientation="vertical"
+        android:visibility="gone">
 
+        <!-- Toolbar: navigation cluster on the left, URL field in the middle. -->
         <LinearLayout
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingStart="@dimen/space_sm"
-            android:paddingTop="@dimen/space_xs"
+            android:paddingTop="@dimen/space_sm"
             android:paddingEnd="@dimen/space_sm"
-            android:paddingBottom="@dimen/space_xs">
+            android:paddingBottom="@dimen/space_sm">
 
             <Button
-                android:id="@+id/button_home"
+                android:id="@+id/button_back"
                 android:layout_width="wrap_content"
                 android:layout_height="48dp"
                 android:layout_marginEnd="@dimen/space_xs"
                 android:background="@drawable/bg_button"
                 android:focusable="true"
                 android:minWidth="72dp"
-                android:text="@string/browser_home"
+                android:text="@string/browser_back"
                 android:textColor="@color/leo_text"
                 android:textSize="@dimen/text_mono" />
 
             <Button
-                android:id="@+id/button_sites"
+                android:id="@+id/button_forward"
                 android:layout_width="wrap_content"
                 android:layout_height="48dp"
                 android:layout_marginEnd="@dimen/space_xs"
                 android:background="@drawable/bg_button"
                 android:focusable="true"
-                android:minWidth="96dp"
-                android:text="@string/browser_sites"
+                android:minWidth="72dp"
+                android:text="@string/browser_forward"
                 android:textColor="@color/leo_text"
                 android:textSize="@dimen/text_mono" />
 
             <Button
-                android:id="@+id/button_menu"
+                android:id="@+id/button_reload"
                 android:layout_width="wrap_content"
                 android:layout_height="48dp"
-                android:layout_marginEnd="@dimen/space_xs"
+                android:layout_marginEnd="@dimen/space_sm"
                 android:background="@drawable/bg_button"
                 android:focusable="true"
-                android:minWidth="96dp"
-                android:text="@string/browser_menu"
+                android:minWidth="72dp"
+                android:text="@string/browser_reload"
                 android:textColor="@color/leo_text"
                 android:textSize="@dimen/text_mono" />
 
-            <Button
-                android:id="@+id/button_save"
-                android:layout_width="wrap_content"
+            <EditText
+                android:id="@+id/edit_url"
+                android:layout_width="0dp"
                 android:layout_height="48dp"
-                android:layout_marginEnd="@dimen/space_xs"
-                android:background="@drawable/bg_button"
-                android:focusable="true"
-                android:minWidth="96dp"
-                android:text="@string/browser_save"
+                android:layout_weight="1"
+                android:background="@drawable/bg_field"
+                android:hint="@string/browser_url_hint"
+                android:imeOptions="actionGo"
+                android:importantForAutofill="no"
+                android:inputType="textUri"
+                android:maxLines="1"
+                android:paddingStart="@dimen/space_sm"
+                android:paddingEnd="@dimen/space_sm"
+                android:singleLine="true"
                 android:textColor="@color/leo_text"
-                android:textSize="@dimen/text_mono" />
+                android:textColorHint="@color/leo_text_dim"
+                android:textSize="@dimen/text_body" />
 
             <Button
-                android:id="@+id/button_bookmarks"
+                android:id="@+id/button_go"
                 android:layout_width="wrap_content"
                 android:layout_height="48dp"
-                android:layout_marginEnd="@dimen/space_xs"
+                android:layout_marginStart="@dimen/space_sm"
                 android:background="@drawable/bg_button"
                 android:focusable="true"
-                android:minWidth="96dp"
-                android:text="@string/browser_bookmarks"
-                android:textColor="@color/leo_text"
-                android:textSize="@dimen/text_mono" />
-
-            <Button
-                android:id="@+id/button_downloads"
-                android:layout_width="wrap_content"
-                android:layout_height="48dp"
-                android:layout_marginEnd="@dimen/space_xs"
-                android:background="@drawable/bg_button"
-                android:focusable="true"
-                android:minWidth="96dp"
-                android:text="@string/browser_downloads"
+                android:minWidth="72dp"
+                android:text="@string/browser_go"
                 android:textColor="@color/leo_text"
                 android:textSize="@dimen/text_mono" />
         </LinearLayout>
-    </HorizontalScrollView>
 
-    <FrameLayout
-        android:id="@+id/content_root"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1">
-
-        <!-- The WebView is added here at runtime: exactly one, always. -->
-        <FrameLayout
-            android:id="@+id/web_container"
+        <!--
+          The second row holds the page actions. It scrolls sideways on a
+          phone and fits without scrolling on a TV.
+        -->
+        <HorizontalScrollView
             android:layout_width="match_parent"
-            android:layout_height="match_parent" />
-
-        <ProgressBar
-            android:id="@+id/progress"
-            style="?android:attr/progressBarStyleHorizontal"
-            android:layout_width="match_parent"
-            android:layout_height="4dp"
-            android:layout_gravity="top"
-            android:max="100"
-            android:progressTint="@color/leo_accent"
-            android:visibility="gone" />
-
-        <TextView
-            android:id="@+id/text_error"
-            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_gravity="center"
-            android:gravity="center"
-            android:text="@string/browser_load_error"
-            android:textColor="@color/leo_text"
-            android:textSize="@dimen/text_title"
-            android:visibility="gone" />
+            android:scrollbars="none">
 
-        <!-- Fullscreen video surface handed over by the page. -->
-        <FrameLayout
-            android:id="@+id/fullscreen_host"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:background="@color/leo_black"
-            android:visibility="gone" />
-    </FrameLayout>
-</LinearLayout>
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:paddingStart="@dimen/space_sm"
+                android:paddingTop="@dimen/space_xs"
+                android:paddingEnd="@dimen/space_sm"
+                android:paddingBottom="@dimen/space_xs">
+
+                <Button
+                    android:id="@+id/button_home"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp"
+                    android:layout_marginEnd="@dimen/space_xs"
+                    android:background="@drawable/bg_button"
+                    android:focusable="true"
+                    android:minWidth="72dp"
+                    android:text="@string/browser_home"
+                    android:textColor="@color/leo_text"
+                    android:textSize="@dimen/text_mono" />
+
+                <Button
+                    android:id="@+id/button_sites"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp"
+                    android:layout_marginEnd="@dimen/space_xs"
+                    android:background="@drawable/bg_button"
+                    android:focusable="true"
+                    android:minWidth="96dp"
+                    android:text="@string/browser_sites"
+                    android:textColor="@color/leo_text"
+                    android:textSize="@dimen/text_mono" />
+
+                <Button
+                    android:id="@+id/button_menu"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp"
+                    android:layout_marginEnd="@dimen/space_xs"
+                    android:background="@drawable/bg_button"
+                    android:focusable="true"
+                    android:minWidth="96dp"
+                    android:text="@string/browser_menu"
+                    android:textColor="@color/leo_text"
+                    android:textSize="@dimen/text_mono" />
+
+                <Button
+                    android:id="@+id/button_save"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp"
+                    android:layout_marginEnd="@dimen/space_xs"
+                    android:background="@drawable/bg_button"
+                    android:focusable="true"
+                    android:minWidth="96dp"
+                    android:text="@string/browser_save"
+                    android:textColor="@color/leo_text"
+                    android:textSize="@dimen/text_mono" />
+
+                <Button
+                    android:id="@+id/button_bookmarks"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp"
+                    android:layout_marginEnd="@dimen/space_xs"
+                    android:background="@drawable/bg_button"
+                    android:focusable="true"
+                    android:minWidth="96dp"
+                    android:text="@string/browser_bookmarks"
+                    android:textColor="@color/leo_text"
+                    android:textSize="@dimen/text_mono" />
+
+                <Button
+                    android:id="@+id/button_downloads"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp"
+                    android:layout_marginEnd="@dimen/space_xs"
+                    android:background="@drawable/bg_button"
+                    android:focusable="true"
+                    android:minWidth="96dp"
+                    android:text="@string/browser_downloads"
+                    android:textColor="@color/leo_text"
+                    android:textSize="@dimen/text_mono" />
+            </LinearLayout>
+        </HorizontalScrollView>
+    </LinearLayout>
+
+    <ProgressBar
+        android:id="@+id/progress"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="4dp"
+        android:layout_gravity="top"
+        android:max="100"
+        android:progressTint="@color/leo_accent"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/text_error"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:gravity="center"
+        android:text="@string/browser_load_error"
+        android:textColor="@color/leo_text"
+        android:textSize="@dimen/text_title"
+        android:visibility="gone" />
+
+    <!-- One-time hint, shown for a few seconds at boot. -->
+    <TextView
+        android:id="@+id/text_chrome_hint"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="@dimen/space_lg"
+        android:background="@drawable/bg_button"
+        android:paddingStart="@dimen/space_md"
+        android:paddingTop="@dimen/space_sm"
+        android:paddingEnd="@dimen/space_md"
+        android:paddingBottom="@dimen/space_sm"
+        android:text="@string/browser_chrome_hint"
+        android:textColor="@color/leo_text"
+        android:textSize="@dimen/text_body"
+        android:visibility="gone" />
+
+    <!-- Fullscreen video surface handed over by the page. -->
+    <FrameLayout
+        android:id="@+id/fullscreen_host"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/leo_black"
+        android:visibility="gone" />
+</FrameLayout>

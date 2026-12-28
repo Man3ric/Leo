@@ -32,6 +32,8 @@ class SettingsActivity : ComponentActivity() {
         val tvLayoutButton = findViewById<Button>(R.id.button_layout_tv)
         val desktopLayoutButton = findViewById<Button>(R.id.button_layout_desktop)
         val safeBrowsingButton = findViewById<Button>(R.id.button_toggle_safe_browsing)
+        val dpadNavButton = findViewById<Button>(R.id.button_toggle_dpad_nav)
+        val reduceMotionButton = findViewById<Button>(R.id.button_toggle_reduce_motion)
 
         findViewById<Button>(R.id.button_settings_close).setOnClickListener { finish() }
 
@@ -54,6 +56,14 @@ class SettingsActivity : ComponentActivity() {
             safeBrowsingButton.text = getString(
                 if (prefs.safeBrowsing) R.string.settings_safe_browsing_on
                 else R.string.settings_safe_browsing_off,
+            )
+            dpadNavButton.text = getString(
+                if (prefs.dpadNavigation) R.string.settings_remote_nav_on
+                else R.string.settings_remote_nav_off,
+            )
+            reduceMotionButton.text = getString(
+                if (prefs.reduceMotion) R.string.settings_reduce_motion_on
+                else R.string.settings_reduce_motion_off,
             )
         }
 
@@ -87,6 +97,14 @@ class SettingsActivity : ComponentActivity() {
         }
         safeBrowsingButton.setOnClickListener {
             prefs.safeBrowsing = !prefs.safeBrowsing
+            render()
+        }
+        dpadNavButton.setOnClickListener {
+            prefs.dpadNavigation = !prefs.dpadNavigation
+            render()
+        }
+        reduceMotionButton.setOnClickListener {
+            prefs.reduceMotion = !prefs.reduceMotion
             render()
         }
 

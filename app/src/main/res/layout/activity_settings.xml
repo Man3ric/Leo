@@ -136,6 +136,28 @@
         android:textColor="@color/leo_text"
         android:textSize="@dimen/text_body" />
 
+    <Button
+        android:id="@+id/button_toggle_dpad_nav"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/button_min_height"
+        android:layout_marginTop="@dimen/space_lg"
+        android:background="@drawable/bg_button"
+        android:focusable="true"
+        android:text="@string/settings_remote_nav_on"
+        android:textColor="@color/leo_text"
+        android:textSize="@dimen/text_body" />
+
+    <Button
+        android:id="@+id/button_toggle_reduce_motion"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/button_min_height"
+        android:layout_marginTop="@dimen/space_lg"
+        android:background="@drawable/bg_button"
+        android:focusable="true"
+        android:text="@string/settings_reduce_motion_on"
+        android:textColor="@color/leo_text"
+        android:textSize="@dimen/text_body" />
+
     <View
         android:layout_width="match_parent"
         android:layout_height="0dp"

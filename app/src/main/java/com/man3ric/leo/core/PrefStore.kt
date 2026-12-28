@@ -61,6 +61,28 @@ class PrefStore(context: Context) {
         get() = prefs.getBoolean(KEY_SAFE_BROWSING, true)
         set(value) = prefs.edit().putBoolean(KEY_SAFE_BROWSING, value).apply()
 
+    /**
+     * D-pad spatial navigation inside pages (Leo's own focus ring moving
+     * poster to poster). On by default — it is what makes a website usable
+     * with a remote and no mouse cursor. Off for the rare site whose player
+     * grabs the arrow keys for itself.
+     */
+    var dpadNavigation: Boolean
+        get() = prefs.getBoolean(KEY_DPAD_NAVIGATION, true)
+        set(value) = prefs.edit().putBoolean(KEY_DPAD_NAVIGATION, value).apply()
+
+    /**
+     * Flatten CSS animations and transitions.
+     *
+     * On by default on a TV: carousels and parallax effects are composited
+     * by a small GPU that would rather be decoding video, and the saving is
+     * felt on every scroll. A site whose loading spinner is pure CSS shows
+     * a static spinner instead — visible, just not spinning.
+     */
+    var reduceMotion: Boolean
+        get() = prefs.getBoolean(KEY_REDUCE_MOTION, true)
+        set(value) = prefs.edit().putBoolean(KEY_REDUCE_MOTION, value).apply()
+
     /** Recently visited pages, newest first. */
     fun history(): List<String> {
         val raw = prefs.getString(KEY_HISTORY, "").orEmpty()
@@ -114,6 +136,8 @@ class PrefStore(context: Context) {
         const val KEY_PERSIST_SITE_DATA = "persist_site_data"
         const val KEY_DESKTOP_LAYOUT = "desktop_layout"
         const val KEY_SAFE_BROWSING = "safe_browsing"
+        const val KEY_DPAD_NAVIGATION = "dpad_navigation"
+        const val KEY_REDUCE_MOTION = "reduce_motion"
         const val KEY_HISTORY = "history"
         const val KEY_SITES = "sites"
         const val KEY_BOOKMARKS = "bookmarks"

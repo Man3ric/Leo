@@ -643,6 +643,19 @@ What Leo cannot do is update another package: if the TV has a Play Store,
 updating Android System WebView / Chrome there remains the single most
 effective step, and the test guide now says so first.
 
+**TV round three (2026-12-27, late).** With the WebView updated by hand,
+Cinejoy loads — so Leo was "app-ified" around the site rather than rebuilt
+as a native app: the browser boots full-screen with the toolbar hidden
+(MENU/INFO floats it over the page as an overlay, and it tucks itself away
+when idle, so showing it no longer resizes the WebView), and a
+document-start script gives pages proper D-pad spatial navigation — a
+visible focus ring that steps poster to poster and drags sideways rows
+along — so no mouse cursor is needed. Lag work for weak boards alongside:
+algorithmic darkening is Turbo-only (it costs full-page repaints), the
+renderer asks for IMPORTANT priority so the LMK leaves it alone, and a
+Reduce-animations setting (on by default) flattens CSS motion a small SoC
+struggles to composite.
+
 ### M2 — Playback (gate: 1080p fullscreen playback for 30 min, hardware decode confirmed)
 - Fullscreen video host + `onShowCustomView` handling, keep-awake
 - EME permission grant, DRM probe surfaced in the UI

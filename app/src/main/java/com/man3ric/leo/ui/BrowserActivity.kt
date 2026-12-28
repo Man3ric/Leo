@@ -6,10 +6,15 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.webkit.URLUtil
 import android.widget.Button
 import android.widget.EditText
@@ -50,6 +55,21 @@ class BrowserActivity : ComponentActivity() {
     private lateinit var webContainer: FrameLayout
     private lateinit var fullscreenHost: FrameLayout
     private lateinit var saveButton: Button
+    private lateinit var chromeBar: View
+    private lateinit var hintText: TextView
+
+    /** True while the floating toolbar is on screen. */
+    private var chromeVisible = false
+
+    /** True while a page video owns the screen; the toolbar stays away. */
+    private var fullscreenActive = false
+
+    private val handler = Handler(Looper.getMainLooper())
+
+    /** Tucks the toolbar away after a few seconds without a key press. */
+    private val hideChromeRunnable = Runnable {
+        if (::urlField.isInitialized && !urlField.hasFocus()) hideChrome()
+    }
     private lateinit var bookmarks: BookmarkStore
 
     /** What the device probe found, kept for the Home button's summary line. */
@@ -72,6 +92,8 @@ class BrowserActivity : ComponentActivity() {
         webContainer = findViewById(R.id.web_container)
         fullscreenHost = findViewById(R.id.fullscreen_host)
         saveButton = findViewById(R.id.button_save)
+        chromeBar = findViewById(R.id.chrome_bar)
+        hintText = findViewById(R.id.text_chrome_hint)
 
         report = app?.capabilityReport
         val profile = prefs.profileOverride ?: app?.profile ?: DeviceProfile.BALANCED
@@ -81,6 +103,8 @@ class BrowserActivity : ComponentActivity() {
             siteProfile = if (prefs.desktopLayout) SiteProfile.DESKTOP else SiteProfile.TV_TUNED,
             blockAds = prefs.blockAds,
             safeBrowsing = prefs.safeBrowsing,
+            dpadNavigation = prefs.dpadNavigation,
+            reduceMotion = prefs.reduceMotion,
         )
 
         host = BrowserHost(this, prefs, listener)
@@ -119,6 +143,12 @@ class BrowserActivity : ComponentActivity() {
         wireBack()
 
         openInitial()
+
+        // App-style boot: full-screen page, no toolbar, remote drives the
+        // page. MENU floats the toolbar back over it.
+        hideChrome()
+        applyImmersive()
+        showBootHint()
     }
 
     /** What the browser shows when it opens: a site, or the tile page. */
@@ -301,19 +331,48 @@ class BrowserActivity : ComponentActivity() {
         if (!submitGuard.shouldSubmit(target, SystemClock.elapsedRealtime())) return
         urlField.setText(target)
         host.loadUrl(target)
+        // The keyboard has done its job: close it and hand the remote back
+        // to the page, or every arrow press would just move the caret.
+        urlField.clearFocus()
+        hideIme()
+        host.requestPageFocus()
+        if (chromeVisible) scheduleAutoHide()
     }
 
     private fun wireBack() {
         onBackPressedDispatcher.addCallback(this) {
-            if (host.canGoBack()) {
-                host.goBack()
-            } else {
-                finish()
+            when {
+                urlField.hasFocus() -> {
+                    // Typing: BACK closes the keyboard, nothing more.
+                    urlField.clearFocus()
+                    hideIme()
+                    host.requestPageFocus()
+                    scheduleAutoHide()
+                }
+
+                host.canGoBack() -> {
+                    // With the toolbar up, BACK tucks it away first —
+                    // taking the user away from the page they just opened
+                    // the toolbar over would be a nasty surprise.
+                    if (chromeVisible) hideChrome() else host.goBack()
+                }
+
+                chromeVisible -> finish()
+
+                // Start of the history, toolbar hidden: bring the toolbar
+                // up (one more BACK then leaves, via the branch above).
+                else -> showChrome()
             }
         }
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_INFO) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                toggleChrome()
+            }
+            return true
+        }
         when (keyCode) {
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
             KeyEvent.KEYCODE_MEDIA_PLAY,
@@ -331,8 +390,92 @@ class BrowserActivity : ComponentActivity() {
         return super.onKeyDown(keyCode, event)
     }
 
+    /**
+     * Any key press while the toolbar is up counts as use: the idle timer
+     * restarts. While the URL field has focus (typing) the timer is paused
+     * entirely — hiding the toolbar mid-sentence would be unforgivable.
+     */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val handled = super.dispatchKeyEvent(event)
+        if (chromeVisible && event.action == KeyEvent.ACTION_DOWN && !urlField.hasFocus()) {
+            scheduleAutoHide()
+        }
+        return handled
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) applyImmersive()
+    }
+
+    /** Hides the system bars. Leo is full-screen; the page is the app. */
+    private fun applyImmersive() {
+        try {
+            val controller = window.decorView.windowInsetsController ?: return
+            controller.hide(
+                WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars(),
+            )
+            controller.systemBarsBehavior =
+                WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        } catch (t: Throwable) {
+            // Cosmetic on any device that refuses it.
+        }
+    }
+
+    private fun showChrome() {
+        if (fullscreenActive) return
+        chromeVisible = true
+        chromeBar.visibility = View.VISIBLE
+        findViewById<Button>(R.id.button_back).requestFocus()
+        scheduleAutoHide()
+    }
+
+    private fun hideChrome() {
+        chromeVisible = false
+        cancelHideTimer()
+        if (::chromeBar.isInitialized) chromeBar.visibility = View.GONE
+        if (::host.isInitialized) host.requestPageFocus()
+    }
+
+    private fun toggleChrome() {
+        if (chromeVisible) {
+            if (::urlField.isInitialized && urlField.hasFocus()) {
+                urlField.clearFocus()
+                hideIme()
+            }
+            hideChrome()
+        } else {
+            showChrome()
+        }
+    }
+
+    private fun scheduleAutoHide() {
+        cancelHideTimer()
+        handler.postDelayed(hideChromeRunnable, CHROME_IDLE_MILLIS)
+    }
+
+    private fun cancelHideTimer() {
+        handler.removeCallbacks(hideChromeRunnable)
+    }
+
+    private fun hideIme() {
+        try {
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.hideSoftInputFromWindow(urlField.windowToken, 0)
+        } catch (t: Throwable) {
+            // Best effort: a keyboard that stays is an annoyance, not a crash.
+        }
+    }
+
+    /** Shows "Press MENU…" for a few seconds so the hidden toolbar is discoverable. */
+    private fun showBootHint() {
+        hintText.visibility = View.VISIBLE
+        handler.postDelayed({ hintText.visibility = View.GONE }, CHROME_HINT_MILLIS)
+    }
+
     override fun onResume() {
         super.onResume()
+        applyImmersive()
         host.webView?.onResume()
     }
 
@@ -342,6 +485,7 @@ class BrowserActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        cancelHideTimer()
         leoApplication()?.unregisterHost(host)
         host.release()
         super.onDestroy()
@@ -381,7 +525,12 @@ class BrowserActivity : ComponentActivity() {
         }
 
         override fun onFullscreenChanged(fullscreen: Boolean) {
-            // Reserved for M2 polish: hide the toolbar in fullscreen.
+            fullscreenActive = fullscreen
+            if (fullscreen) {
+                hideChrome()
+            } else {
+                applyImmersive()
+            }
         }
     }
 
@@ -390,5 +539,11 @@ class BrowserActivity : ComponentActivity() {
 
         /** Show the tile page instead of the default homepage. */
         const val EXTRA_START_PAGE = "start_page"
+
+        /** How long the floating toolbar stays up without a key press. */
+        const val CHROME_IDLE_MILLIS = 4_500L
+
+        /** How long the boot hint ("Press MENU…") stays on screen. */
+        const val CHROME_HINT_MILLIS = 4_500L
     }
 }

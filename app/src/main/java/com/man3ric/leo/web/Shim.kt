@@ -232,4 +232,25 @@ object Shim {
   } catch (e) {}
 })();
 """.trimIndent()
+
+    /**
+     * Drops every CSS animation and transition to (near) zero duration.
+     *
+     * This is the standard reduced-motion stylesheet, applied as a
+     * document-start script. On a weak TV GPU the saving is real: sliding
+     * carousels, parallax heroes and page-wide transitions are the first
+     * thing to make scrolling stutter. Elements keep their end state, so
+     * nothing disappears — it just stops moving.
+     */
+    fun reducedMotionScript(): String = """
+(function () {
+  if (window.__leoMotion) return;
+  window.__leoMotion = true;
+  try {
+    var s = document.createElement('style');
+    s.textContent = '*,*::before,*::after{animation-duration:0.01ms !important;animation-iteration-count:1 !important;transition-duration:0.01ms !important;scroll-behavior:auto !important;}';
+    (document.head || document.documentElement).appendChild(s);
+  } catch (e) {}
+})();
+""".trimIndent()
 }

@@ -101,6 +101,36 @@ Work down this list, in order:
    example "replaceAll is not a function"), an HTTP refusal from the site,
    and renderer crashes. That line is exactly what I need.
 
+### Using Leo with the remote
+
+Leo boots **full-screen with no toolbar**, straight on Cinejoy.
+
+- **MENU button** on the remote (INFO works too) floats the toolbar over
+  the page. Press MENU again — or simply stop pressing buttons for a few
+  seconds — and it tucks itself away. A hint at the bottom of the screen
+  reminds you for the first few seconds.
+- **D-pad** moves through the page itself: posters, links and buttons get
+  a green outline, including sideways-scrolling rows — the outline pulls
+  the row along as you step through it. **OK** opens the highlighted item.
+  No mouse cursor needed. Pressing an arrow at the edge of what's
+  focusable scrolls the page or row instead.
+- **BACK** goes back a page. With the toolbar showing, BACK tucks it away
+  first; at the very start of the history it brings the toolbar up, and
+  once more leaves Leo.
+- To type an address: **MENU** → **OK** on the URL field → type → **ENTER**.
+  Afterwards the keyboard closes and the D-pad belongs to the page again.
+
+Two settings exist for awkward sites (**Menu → Settings**):
+
+- **Remote navigation (D-pad): off** — for the rare player that grabs the
+  arrow keys for itself. Arrows then scroll the page the plain WebView way.
+- **Reduce animations: on** (the default) — flattens CSS animation and
+  transitions, which a small TV GPU otherwise spends its time compositing.
+  Try it off if a site's loading spinner or carousel behaves oddly.
+
+The biggest speed lever of all is still the engine: keep **Android System
+WebView** updated in the Play Store. Leo cannot update another app for you.
+
 ### The photograph that helps most
 
 Open **Diagnostics** and take one photo of the screen. The report is long, so

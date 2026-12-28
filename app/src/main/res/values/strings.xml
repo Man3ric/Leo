@@ -45,6 +45,7 @@
     <string name="browser_download_failed">That download could not be started.</string>
     <string name="browser_downloads_hint">Downloads go to the TV\'s Downloads folder.</string>
     <string name="browser_load_error">Could not load that page</string>
+    <string name="browser_chrome_hint">Press MENU on the remote to show the toolbar</string>
     <string name="browser_no_webview">This device has no web browser engine. Leo needs one to work.</string>
 
     <string name="bookmarks_title">Bookmarks</string>
@@ -87,6 +88,10 @@
     <string name="settings_layout_desktop">Desktop</string>
     <string name="settings_safe_browsing_on">Safety checks: on</string>
     <string name="settings_safe_browsing_off">Safety checks: off</string>
+    <string name="settings_remote_nav_on">Remote navigation (D-pad): on</string>
+    <string name="settings_remote_nav_off">Remote navigation (D-pad): off</string>
+    <string name="settings_reduce_motion_on">Reduce animations: on</string>
+    <string name="settings_reduce_motion_off">Reduce animations: off</string>
     <string name="settings_native_player">Prefer the native player for direct media links</string>
     <string name="settings_about">About Leo</string>
 </resources>

@@ -29,6 +29,7 @@ import com.man3ric.leo.core.Blocklist
 import com.man3ric.leo.core.DeviceProfile
 import com.man3ric.leo.core.PrefStore
 import com.man3ric.leo.core.SiteEntry
+import com.man3ric.leo.R
 import java.io.ByteArrayInputStream
 
 /**
@@ -134,6 +135,8 @@ class BrowserHost(
         }
         webView = web
         creationError = null
+        web.isFocusable = true
+        web.isFocusableInTouchMode = true
 
         try {
             applySettings(web, plan)
@@ -196,6 +199,15 @@ class BrowserHost(
 
     /** The title of the page on screen, used as a bookmark's label. */
     fun currentTitle(): String = pageTitle
+
+    /** Gives the page keyboard focus, so the remote drives the page. */
+    fun requestPageFocus() {
+        try {
+            webView?.requestFocus()
+        } catch (t: Throwable) {
+            // A dead renderer must not take the key handling down with it.
+        }
+    }
 
     private var pageTitle: String = ""
 
@@ -363,6 +375,15 @@ class BrowserHost(
             // Some providers refuse this outright; we do not need it anyway.
         }
 
+        try {
+            // Ask the system not to kill our renderer first when memory is
+            // tight. A renderer death mid-scroll is the single worst kind
+            // of jank this device can produce.
+            web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+        } catch (t: Throwable) {
+            // A hint, not a requirement.
+        }
+
         web.isVerticalScrollBarEnabled = false
         web.isHorizontalScrollBarEnabled = false
         web.overScrollMode = View.OVER_SCROLL_NEVER
@@ -385,12 +406,15 @@ class BrowserHost(
     }
 
     /**
-     * Free dark mode, when the provider supports it.
+     * Free dark mode, when the provider supports it. Turbo only (see
+     * [WebSettingsPlan.allowAlgorithmicDarkening]): on weaker profiles the
+     * repaint cost is not worth a cosmetic.
      *
      * It is a real win on a TV: a dark page at night is easier on the eyes
      * and, on an OLED panel, cheaper to drive.
      */
     private fun maybeEnableDarkening(web: WebView) {
+        if (!plan.allowAlgorithmicDarkening) return
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
                 WebSettingsCompat.setAlgorithmicDarkeningAllowed(web.settings, true)
@@ -398,6 +422,27 @@ class BrowserHost(
         } catch (t: Throwable) {
             // Cosmetic only.
         }
+    }
+
+    /**
+     * Everything a page gets at document start: the capability shim, the
+     * D-pad navigation, and (optionally) flattened motion. Built fresh each
+     * time because the plan is the only input that changes.
+     */
+    private fun pageScript(): String? {
+        val parts = mutableListOf<String>()
+        shimScript?.takeIf { it.isNotBlank() }?.let { parts += it }
+        if (plan.dpadNavigationEnabled) parts += DpadNav.script(accentHex())
+        if (plan.reduceMotion) parts += Shim.reducedMotionScript()
+        return parts.joinToString("\n").takeIf { it.isNotBlank() }
+    }
+
+    /** Leo's accent colour as #RRGGBB, for the D-pad focus ring. */
+    private fun accentHex(): String = try {
+        val rgb = activity.getColor(R.color.leo_accent) and 0xFFFFFF
+        "#" + Integer.toHexString(rgb).uppercase().padStart(6, '0')
+    } catch (t: Throwable) {
+        DpadNav.FALLBACK_ACCENT
     }
 
     /**
@@ -409,7 +454,7 @@ class BrowserHost(
      * never.
      */
     private fun injectShim(web: WebView) {
-        val script = shimScript ?: return
+        val script = pageScript() ?: return
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                 WebViewCompat.addDocumentStartJavaScript(web, script, setOf("*"))
@@ -443,7 +488,7 @@ class BrowserHost(
             listener.onStateChanged(State.LOADING)
             listener.onProgress(0)
             // Fallback path for providers without document-start scripts.
-            val script = shimScript
+            val script = pageScript()
             if (script != null &&
                 !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
             ) {

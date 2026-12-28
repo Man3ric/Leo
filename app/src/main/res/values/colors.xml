@@ -3,6 +3,7 @@
     <!-- Leo's palette: near-black surfaces, one accent, maximum legibility at 3 m. -->
     <color name="leo_bg">#FF0A0C10</color>
     <color name="leo_surface">#FF151922</color>
+    <color name="leo_surface_translucent">#E6151922</color>
     <color name="leo_surface_raised">#FF1E2430</color>
     <color name="leo_accent">#FF4ADE80</color>
     <color name="leo_accent_dim">#FF1F7A45</color>

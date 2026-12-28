@@ -42,6 +42,15 @@ data class WebSettingsPlan(
     val blockAds: Boolean,
     val injectCapabilityShim: Boolean,
     val supportsZoom: Boolean,
+    /** D-pad spatial navigation in pages (see DpadNav). */
+    val dpadNavigationEnabled: Boolean,
+    /** Flatten CSS animations/transitions for weak GPUs. */
+    val reduceMotion: Boolean,
+    /**
+     * Algorithmic darkening. Turbo only: darkening can force the page to
+     * repaint, and on a weak board that is jank bought with a cosmetic.
+     */
+    val allowAlgorithmicDarkening: Boolean,
 )
 
 object SettingsPolicy {
@@ -59,6 +68,8 @@ object SettingsPolicy {
         siteProfile: SiteProfile = SiteProfile.TV_TUNED,
         blockAds: Boolean = true,
         safeBrowsing: Boolean = true,
+        dpadNavigation: Boolean = true,
+        reduceMotion: Boolean = false,
     ): WebSettingsPlan = WebSettingsPlan(
         siteProfile = siteProfile,
         userAgent = UserAgent.forProvider(providerVersion, desktop = siteProfile == SiteProfile.DESKTOP),
@@ -94,5 +105,8 @@ object SettingsPolicy {
         blockAds = blockAds,
         injectCapabilityShim = true,
         supportsZoom = false,
+        dpadNavigationEnabled = dpadNavigation,
+        reduceMotion = reduceMotion,
+        allowAlgorithmicDarkening = profile == DeviceProfile.TURBO,
     )
 }
