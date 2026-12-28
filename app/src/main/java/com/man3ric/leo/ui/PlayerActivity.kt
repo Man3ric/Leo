@@ -263,7 +263,7 @@ class PlayerActivity : ComponentActivity() {
     /** One-line track summary for Diagnostics, e.g. "selected (video/avc)". */
     private fun describeGroup(group: Tracks.Group?): String {
         if (group == null) return "none in stream"
-        val codec = group.getFormat(0).sampleMimeType ?: "unknown codec"
+        val codec = group.mediaTrackGroup.getFormat(0).sampleMimeType ?: "unknown codec"
         return if (group.isSelected) "selected ($codec)" else "not selected ($codec)"
     }
 
