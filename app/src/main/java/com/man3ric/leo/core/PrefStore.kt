@@ -64,6 +64,17 @@ class PrefStore(context: Context) {
         return true
     }
 
+    /**
+     * Remote drag for web lists (OK pick up/drop, arrows move a row).
+     * Off by default: it only ever touches rows that look draggable,
+     * but a site whose rows merely look the part should not have its
+     * ENTER hijacked. Turn on for sites (like Cinejoy's server list)
+     * whose settings are drag-to-rearrange.
+     */
+    var remoteDrag: Boolean
+        get() = prefs.getBoolean(KEY_REMOTE_DRAG, false)
+        set(value) = prefs.edit().putBoolean(KEY_REMOTE_DRAG, value).apply()
+
     /** Keep cookies and local storage between sessions. */
     var persistSiteData: Boolean
         get() = prefs.getBoolean(KEY_PERSIST_SITE_DATA, true)
@@ -167,6 +178,7 @@ class PrefStore(context: Context) {
         const val KEY_NATIVE_PLAYER = "native_player"
         const val KEY_STRETCH_VIDEO = "stretch_video"
         const val KEY_BLOCKED_STREAM_HOSTS = "blocked_stream_hosts"
+        const val KEY_REMOTE_DRAG = "remote_drag"
         const val KEY_PERSIST_SITE_DATA = "persist_site_data"
         const val KEY_DESKTOP_LAYOUT = "desktop_layout"
         const val KEY_SAFE_BROWSING = "safe_browsing"

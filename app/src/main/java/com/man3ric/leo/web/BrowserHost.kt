@@ -544,6 +544,9 @@ class BrowserHost(
     private fun pageScript(): String? {
         val parts = mutableListOf<String>()
         shimScript?.takeIf { it.isNotBlank() }?.let { parts += it }
+        // The drag helper must register its capture listener BEFORE
+        // DpadNav's, so it can claim OK/arrows on draggable rows.
+        if (prefs.remoteDrag) parts += DragHelper.script()
         if (plan.dpadNavigationEnabled) parts += DpadNav.script(accentHex())
         if (plan.reduceMotion) parts += Shim.reducedMotionScript()
         return parts.joinToString("\n").takeIf { it.isNotBlank() }
@@ -1177,21 +1180,21 @@ class BrowserHost(
     }
 
     /**
-     * True when this request is media (playlist, segment or file) from
-     * a host the user skipped via "Skip server". Runs on Chromium's
+     * True when this request belongs to a host the user skipped via
+     * "Skip server" (the main frame is never blocked). The whole host
+     * is blocked, not just media: Cinejoy only falls through to its
+     * next server when this one yields no stream at selection time,
+     * which a media-only block did not achieve. Runs on Chromium's
      * background thread: prefs reads only, never the WebView.
      */
     private fun isSkippedStreamRequest(request: WebResourceRequest): Boolean {
         return try {
+            if (request.isForMainFrame) return false
             val blocked = prefs.blockedStreamHosts
             if (blocked.isEmpty()) return false
             val host = request.url?.host?.lowercase().orEmpty()
             if (host.isEmpty()) return false
-            if (blocked.none { host == it || host.endsWith(".$it") }) return false
-            val path = request.url.toString()
-                .substringBefore('?').substringBefore('#').lowercase()
-            MEDIA_EXTENSIONS.any { path.endsWith(it) } ||
-                path.endsWith(".ts") || path.endsWith(".m4s") || path.endsWith(".aac")
+            blocked.any { host == it || host.endsWith(".$it") }
         } catch (t: Throwable) {
             false
         }

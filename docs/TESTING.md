@@ -154,6 +154,12 @@ Two settings exist for awkward sites (**Menu → Settings**):
   server: Leo blocks its stream host, so when you play the film again the site
   moves to its next server (**Nebula**, **Solara**…). Settings → **Skipped servers**
   shows how many are blocked; select it to allow them all again.
+- **Remote drag for lists: off** (Settings) — sites like Cinejoy ask you to drag
+  server rows into your preferred order, which a remote cannot do. Turn this on
+  (then reload the page): focus a row, press **OK** to pick it up, **▲ ▼** to move
+  it one place at a time, **OK** again to drop it — the site saves the new order,
+  so it is set-once. Turn it back off for plain navigation; it only ever touches
+  rows that look draggable.
 - **Stretch video to fill screen: off** (the default) — the Leo player
   matches the site's picture shape by default, black bars and all. Turn
   this on if you would rather have the picture stretch/crop to fill the

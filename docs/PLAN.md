@@ -854,7 +854,27 @@ handoff) in a new persisted `blockedStreamHosts` pref;
 site falls through to its next server (Nebula, then Solara) —
 sidestepping the drag-to-reorder server list a remote cannot operate.
 Settings gains a "Skipped servers" row to clear the blocks. Version
-0.3.10 (code 17). (0.3.9 itself was not yet TV-tested; the user tests
+0.3.10 (code 17).
+**TV round fifteen (2026-12-25) — remote drag + retry/startup fixes.**
+User testing of 0.3.9+0.3.10: (a) "Leo player: retry" mid-film entered
+the Leo player to a black/last frame — the handoff still sought
+before prepare and nothing watched a stuck startup. Fixed:
+prepare-then-seek at handoff plus a 12s startup watchdog feeding
+the recovery ladder (reload, then site fallback at position).
+(b) "Skip server" did not fall through: Cinejoy only falls through
+when a server has no stream at selection time, and only media was
+blocked; the whole host is now blocked (main frame excepted).
+(c) The durable fix for server order is the site's own persisted
+drag list, so: **remote drag** — opt-in Settings toggle (default
+off); when on, a document-start helper (injected before DpadNav,
+capture phase) registers OK=pick up/drop and arrows=move only for
+strict draggable-looking rows (draggable attribute / grab cursor /
+drag handle, resolved to sibling rows), synthesizes pointer+mouse
+(or HTML5 drag) drags one slot per press, and sets
+`__leoDragActive`, which DpadNav honours — navigation untouched
+otherwise. Recovery seek-nudge reduced 10s → 5s per user feedback.
+Version 0.3.11 (code 18).
+ (0.3.9 itself was not yet TV-tested; the user tests
 0.3.9+0.3.10 together.)
 
 ### M2 — Playback (gate: 1080p fullscreen playback for 30 min, hardware decode confirmed)

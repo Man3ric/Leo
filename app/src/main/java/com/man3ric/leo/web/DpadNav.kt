@@ -350,6 +350,9 @@ object DpadNav {
   document.addEventListener('keydown', function (e) {
     var target = e.target;
     if (isEditable(target)) return;
+    // The remote-drag helper (when enabled) owns the keys while a row
+    // is picked up: arrows move the row, they must not move focus.
+    if (window.__leoDragActive) return;
     wakeControls();
     if (target && target.tagName === 'VIDEO') return;
     var dir = directionOf(e);

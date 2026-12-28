@@ -105,6 +105,19 @@ class PlayerActivity : ComponentActivity() {
     /** One-time recheck of the audio audit, in case tracks settled late. */
     private val initialAudioRecheckRunnable = Runnable { recheckAudioAtStart() }
 
+    /**
+     * Catches a handoff that never reaches READY (stale stream, stuck
+     * seek): feeds the recovery ladder instead of sitting on a black
+     * screen forever. Cancelled by the first READY.
+     */
+    private val startupWatchdogRunnable = Runnable {
+        if (bailedOut) return@Runnable
+        val exo = player ?: return@Runnable
+        if (exo.playWhenReady && exo.playbackState != Player.STATE_READY) {
+            triggerRecovery("startup stall", seekNudgeFirst = false)
+        }
+    }
+
     /** Whether playback was running when the activity was last paused. */
     private var wasPlaying = false
 
@@ -195,6 +208,7 @@ class PlayerActivity : ComponentActivity() {
                         Player.STATE_READY -> {
                             ended = false
                             seekVirtualMs = -1L
+                            handler.removeCallbacks(startupWatchdogRunnable)
                             pokeControls()
                             ensureAudioTrack()
                             // A stretch of clean playback earns a fresh
@@ -238,7 +252,6 @@ class PlayerActivity : ComponentActivity() {
         )
         exo.setMediaSource(buildSource(MediaItem.fromUri(url), url, httpFactory))
         val startMs = intent.getLongExtra(EXTRA_POSITION_MS, 0L)
-        if (startMs > 0) exo.seekTo(startMs)
         player = exo
         // Take the audio stage properly — media usage, with audio focus
         // handled — rather than sharing output with whatever media
@@ -251,6 +264,10 @@ class PlayerActivity : ComponentActivity() {
             true,
         )
         exo.prepare()
+        // Seek AFTER prepare (standard order): seeking an unprepared
+        // player to a mid-film position could leave this TV staring at
+        // a black screen, notably on the retry takeover.
+        if (startMs > 0) exo.seekTo(startMs)
         exo.playWhenReady = true
         // Attach PlayerView only AFTER prepare(). This reproduces the
         // exact ordering of the one build that ever produced sound on
@@ -259,6 +276,7 @@ class PlayerActivity : ComponentActivity() {
         // PlayerView (surface_view) then binds its surface and applies
         // the aspect-ratio fit.
         playerView.player = exo
+        handler.postDelayed(startupWatchdogRunnable, STARTUP_WATCHDOG_MILLIS)
     }
 
     /** HLS/DASH/progressive, picked by the stream's own extension. */
@@ -795,10 +813,11 @@ class PlayerActivity : ComponentActivity() {
 
         private const val FAILURE_EXIT_MILLIS = 1_800L
         private const val RECOVERY_RESET_MILLIS = 20_000L
-        private const val RECOVERY_SEEK_MS = 10_000L
+        private const val RECOVERY_SEEK_MS = 5_000L
         private const val RECOVERY_RELOAD_SKIP_MS = 2_000L
         private const val RECOVERY_PAUSE_PLAY_MILLIS = 1_500L
         private const val RECOVERY_WATCHDOG_MILLIS = 12_000L
+        private const val STARTUP_WATCHDOG_MILLIS = 12_000L
         private const val INITIAL_AUDIO_RECHECK_MILLIS = 2_500L
         private const val CONTROLS_VISIBLE_MILLIS = 3_000L
         private const val TICK_MILLIS = 250L

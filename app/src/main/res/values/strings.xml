@@ -104,6 +104,8 @@
     <string name="settings_stretch_off">Stretch video to fill screen: off</string>
     <string name="settings_skipped_servers">"Skipped servers: %1$d — tap to allow them again"</string>
     <string name="settings_skipped_servers_none">Skipped servers: none</string>
+    <string name="settings_remote_drag_on">"Remote drag for lists (OK pick up/drop, arrows move): on"</string>
+    <string name="settings_remote_drag_off">"Remote drag for lists (OK pick up/drop, arrows move): off"</string>
     <string name="player_error">"Couldn't play this stream"</string>
     <string name="player_recovering">Recovering the stream…</string>
     <string name="player_no_audio">No sound in this stream</string>

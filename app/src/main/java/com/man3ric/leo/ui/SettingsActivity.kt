@@ -56,6 +56,7 @@ class SettingsActivity : ComponentActivity() {
         val nativePlayerButton = findViewById<Button>(R.id.button_toggle_native_player)
         val stretchVideoButton = findViewById<Button>(R.id.button_toggle_stretch_video)
         val skippedServersButton = findViewById<Button>(R.id.button_skipped_servers)
+        val remoteDragButton = findViewById<Button>(R.id.button_toggle_remote_drag)
 
         findViewById<Button>(R.id.button_settings_close).setOnClickListener { finish() }
 
@@ -94,6 +95,10 @@ class SettingsActivity : ComponentActivity() {
             stretchVideoButton.text = getString(
                 if (prefs.stretchVideo) R.string.settings_stretch_on
                 else R.string.settings_stretch_off,
+            )
+            remoteDragButton.text = getString(
+                if (prefs.remoteDrag) R.string.settings_remote_drag_on
+                else R.string.settings_remote_drag_off,
             )
             val skippedCount = prefs.blockedStreamHosts.size
             skippedServersButton.text = getString(
@@ -149,6 +154,10 @@ class SettingsActivity : ComponentActivity() {
         }
         stretchVideoButton.setOnClickListener {
             prefs.stretchVideo = !prefs.stretchVideo
+            render()
+        }
+        remoteDragButton.setOnClickListener {
+            prefs.remoteDrag = !prefs.remoteDrag
             render()
         }
         skippedServersButton.setOnClickListener {
