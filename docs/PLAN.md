@@ -717,6 +717,7 @@ worked in 0.3.0. A STATE_READY audit records "no audio track selected" in
 Diagnostics if that ever recurs, so the next report carries the track list
 instead of a guess. Version 0.3.2 (code 9).
 
+
 **TV round seven (2026-12-25).** Sound fixed in 0.3.2 (picture and audio
 together). Two seek defects: (1) seeking landed on a frozen frame with no
 playback — `seekBy` clamped forward seeks to exactly `duration`, parking
@@ -747,6 +748,26 @@ preserves the video aspect. `PlayerView`'s FIT resize mode reproduces the
 site's bars exactly; a new Settings toggle ("Stretch video to fill
 screen", default off) switches to FILL for edge-to-edge. media3-ui added
 (1.5.1). Version 0.3.4 (code 11).
+
+**TV round nine (2026-12-25).** 0.3.4 still silent (PlayerView, audio
+attributes, forced track selection all in place). Re-examining the five
+builds, the one variable that perfectly tracks the symptom is the video
+surface family: 0.3.0 (the only build with sound) prepared with NO surface
+bound and used a SurfaceView; every silent build since bound a
+TextureView-family surface (manually, via setVideoTextureView, or via
+PlayerView texture_view). On this MediaTek firmware, configuring the video
+codec against a SurfaceTexture surface appears to take the audio path down
+(no error; READY reached). Audio offload ruled out (disabled by default in
+Media3). This build replicates 0.3.0's recipe with PlayerView's managed
+binding: surface_type=surface_view, prepare() strictly before
+playerView.player attach. It also records a one-line track summary
+(selected codec per type) in Diagnostics on every READY — ground truth
+whichever way it breaks — and fails soft: a handed-off stream with no
+audio track returns the user to the site player with an on-screen message
+instead of silent video. If this build is sound-but-black or still
+silent, the built-in player is dropped per the user's call; the site
+player (MENU/BACK escape + keep-awake controls) is the fallback.
+Version 0.3.5 (code 12).
 
 ### M2 — Playback (gate: 1080p fullscreen playback for 30 min, hardware decode confirmed)
 - Fullscreen video host + `onShowCustomView` handling, keep-awake

@@ -142,7 +142,9 @@ Two settings exist for awkward sites (**Menu → Settings**):
   after a few seconds, and BACK returns to the page. No hunting for the
   site's fullscreen button. Turn it off to stay in the site's player.
   If a stream refuses to play, the Leo player says so on screen instead
-  of showing a black picture.
+  of showing a black picture. If Leo is handed a stream with no sound
+  track, it now hands you straight back to the site's player instead of
+  playing silent video.
 - **Stretch video to fill screen: off** (the default) — the Leo player
   matches the site's picture shape by default, black bars and all. Turn
   this on if you would rather have the picture stretch/crop to fill the
@@ -177,7 +179,7 @@ Scroll down if you want the rest — a photo of the whole report is even better,
 | # | Check | How | Should look like |
 |---|---|---|---|
 | 1 | **Settings scrolls both ways** | **MENU → Settings**, then keep pressing **DOWN** | The list follows the highlight down to the last toggle (*Leo player for streams*); **UP** scrolls back. Every setting is reachable |
-| 2 | **The Leo player shows the picture** | Play a film and let Leo take over | Picture **and** sound together, in the film's own shape with black bars where needed — the same aspect ratio the site's player shows. (Silent again? Photograph the top of Diagnostics — it now records exactly what the player found.) Any key shows seek/volume/time — **hold** LEFT/RIGHT and the seek accelerates (10s taps, then bigger skips the longer you hold) — they tuck away, BACK returns to the page |
+| 2 | **The Leo player shows the picture** | Play a film and let Leo take over | Picture **and** sound together, in the film's own shape with black bars where needed — the same aspect ratio the site's player shows. (If Leo briefly shows 'No sound in this stream' and hands you back to the site, the stream Leo grabbed had no soundtrack — just enjoy the site's player, and tell me what you tapped to play. If the picture plays silent, photograph the top of Diagnostics: the player logs its track choice there on every start.) Any key shows seek/volume/time — **hold** LEFT/RIGHT and the seek accelerates (10s taps, then bigger skips the longer you hold) — they tuck away, BACK returns to the page |
 | 3 | **No black page on launch** | Close Leo completely, open it again; then try **Reload** | The page appears on its own — no D-pad press needed to wake it |
 | 4 | **Site-player controls stay put** | If the film plays in the *site's* player, walk slowly to the servers icon | The controls stay visible while you choose, instead of fading out half-way |
 | 5 | **Navigation is still good** | Home page rows; open a film, flip between Play and the vote buttons | LEFT/RIGHT stays in the row; UP/DOWN flips back and forth reversibly |

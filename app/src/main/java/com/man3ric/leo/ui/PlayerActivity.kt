@@ -21,6 +21,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.MediaSource
@@ -48,6 +49,9 @@ class PlayerActivity : ComponentActivity() {
 
     private var player: ExoPlayer? = null
     private var ended = false
+
+    /** True once a no-audio stream has been handed back to the site player. */
+    private var bailedOut = false
 
     /** Whether playback was running when the activity was last paused. */
     private var wasPlaying = false
@@ -182,9 +186,6 @@ class PlayerActivity : ComponentActivity() {
         val startMs = intent.getLongExtra(EXTRA_POSITION_MS, 0L)
         if (startMs > 0) exo.seekTo(startMs)
         player = exo
-        // PlayerView manages the surface (and the aspect-ratio transform)
-        // itself; we removed our own TextureView plumbing for good.
-        playerView.player = exo
         // Take the audio stage properly — media usage, with audio focus
         // handled — rather than sharing output with whatever media
         // session the paused page left registered.
@@ -197,6 +198,13 @@ class PlayerActivity : ComponentActivity() {
         )
         exo.prepare()
         exo.playWhenReady = true
+        // Attach PlayerView only AFTER prepare(). This reproduces the
+        // exact ordering of the one build that ever produced sound on
+        // this TV (0.3.0: prepare first, surface bound afterwards);
+        // every build that bound a surface first played silent video.
+        // PlayerView (surface_view) then binds its surface and applies
+        // the aspect-ratio fit.
+        playerView.player = exo
     }
 
     /** HLS/DASH/progressive, picked by the stream's own extension. */
@@ -214,36 +222,49 @@ class PlayerActivity : ComponentActivity() {
     }
 
     /**
-     * Makes sure an audio track is actually selected once playback is
-     * ready. The default selector can leave audio unselected — silently
-     * — when it cannot prove this device decodes the format; the result
-     * is picture with no sound and no error, which is exactly the bug
-     * this used to be. If that has happened, select the first audio
-     * track explicitly. Either way the outcome lands in Diagnostics
-     * ("Last failure") so a silent player reports what it found.
+     * Runs when playback is ready. Records what the player actually
+     * selected (Diagnostics, "Last failure") — the ground truth when
+     * this player ever misbehaves — and makes two guarantees:
+     *
+     * 1. If no audio track is selected but the stream has one, select
+     *    it explicitly. The default selector can leave audio
+     *    unselected, silently, when it cannot prove decoder support.
+     * 2. If the stream we were handed has no audio track at all,
+     *    return to the site's player instead of playing silent video.
+     *    Returning also starts the browser's post-player suppress
+     *    window, so the handoff will not immediately re-trigger.
      */
     private fun ensureAudioTrack() {
         val exo = player ?: return
         try {
             val groups = exo.currentTracks.groups
-            if (groups.any { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }) return
             val audioGroup = groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO }
+            val videoGroup = groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO }
+            leoPrefs().recordFailure(
+                "Leo player ready: audio ${describeGroup(audioGroup)} · " +
+                    "video ${describeGroup(videoGroup)}",
+            )
+            if (audioGroup?.isSelected == true) return
             if (audioGroup == null) {
-                leoPrefs().recordFailure(
-                    "Leo player: the stream has no audio track at all " +
-                        "(track groups: ${groups.size})",
-                )
+                if (bailedOut) return
+                bailedOut = true
+                pokeControls(getString(R.string.player_no_audio))
+                handler.postDelayed({ finish() }, NO_AUDIO_EXIT_MILLIS)
                 return
             }
             exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
                 .setOverrideForType(TrackSelectionOverride(audioGroup.mediaTrackGroup, 0))
                 .build()
-            leoPrefs().recordFailure(
-                "Leo player: no audio track was selected; forced the first audio track",
-            )
         } catch (t: Throwable) {
             // Diagnostics are best-effort.
         }
+    }
+
+    /** One-line track summary for Diagnostics, e.g. "selected (video/avc)". */
+    private fun describeGroup(group: Tracks.Group?): String {
+        if (group == null) return "none in stream"
+        val codec = group.getFormat(0).sampleMimeType ?: "unknown codec"
+        return if (group.isSelected) "selected ($codec)" else "not selected ($codec)"
     }
 
     private fun intentHeaders(): MutableMap<String, String> {
@@ -492,6 +513,7 @@ class PlayerActivity : ComponentActivity() {
         const val EXTRA_HEADER_KEYS = "header_keys"
         const val EXTRA_HEADER_VALUES = "header_values"
 
+        private const val NO_AUDIO_EXIT_MILLIS = 1_800L
         private const val CONTROLS_VISIBLE_MILLIS = 3_000L
         private const val TICK_MILLIS = 250L
         private const val HOLD_SEEK_START_MILLIS = 600L

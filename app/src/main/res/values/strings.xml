@@ -96,6 +96,7 @@
     <string name="settings_stretch_on">Stretch video to fill screen: on</string>
     <string name="settings_stretch_off">Stretch video to fill screen: off</string>
     <string name="player_error">"Couldn't play this stream"</string>
+    <string name="player_no_audio">No sound in this stream</string>
     <string name="player_hint">◀ ▶ seek · hold = faster seek · ▲ ▼ volume · OK pause · BACK exit</string>
     <string name="player_volume">Volume %1$d</string>
     <string name="player_glyph_play">▶</string>

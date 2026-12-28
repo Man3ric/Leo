@@ -9,8 +9,9 @@
   the surface lifecycle, and the aspect ratio. resize_mode=fit preserves
   the video's own shape with black bars — the same picture the site's
   player shows. (A raw TextureView stretches the texture to the view
-  rect instead.) surface_type=texture_view keeps the surface compositing
-  fix from the SurfaceView black-picture failure. The Settings toggle
+  rect instead.) surface_type=surface_view: the one surface family that
+  ever produced sound on this TV's firmware (0.3.0) — TextureView-backed
+  surfaces play silent video here. The Settings toggle
   "Stretch video to fill screen" switches the resize mode to fill.
 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -25,7 +26,7 @@
         android:layout_height="match_parent"
         android:background="@color/leo_black"
         app:resize_mode="fit"
-        app:surface_type="texture_view"
+        app:surface_type="surface_view"
         app:use_controller="false" />
 
     <TextView
