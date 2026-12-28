@@ -58,4 +58,24 @@ class DpadNavTest {
         assertTrue(bad.contains("outline:3px solid ${DpadNav.FALLBACK_ACCENT}"))
         assertFalse(bad.contains("display:none"))
     }
+
+    @Test
+    fun `the search is tiered, anchored, and wakes player controls`() {
+        // Tier 1 is the same band (overlap), tier 2 scrolls the container
+        // and looks again, tier 3 is any-direction. The anchor is the real
+        // focused element or a virtual viewport-edge point — never a guess
+        // from screen centre, which is how LEFT used to land on the right.
+        val script = DpadNav.script("#4ADE80")
+        assertTrue(script.contains("overlapOf"))
+        assertTrue(script.contains("findBest"))
+        assertTrue(script.contains("scrollContainerStep"))
+        assertTrue(script.contains("resolveAnchor"))
+        assertTrue(script.contains("virtualAnchor"))
+        assertTrue(script.contains("activeElement"))
+        // Gentle reveals: nearest, never centre the page horizontally.
+        assertTrue(script.contains("inline: 'nearest'"))
+        // Remote presses synthesise the mousemove web players wait for.
+        assertTrue(script.contains("wakeControls"))
+        assertTrue(script.contains("mousemove"))
+    }
 }

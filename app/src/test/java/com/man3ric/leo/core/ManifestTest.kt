@@ -109,12 +109,26 @@ class ManifestTest {
     }
 
     @Test
-    fun `the launcher entry is the portal`() {
-        val portal = manifest.substringAfter("android:name=\".ui.PortalActivity\"")
-            .substringBefore("/>")
+    fun `the launcher entry is the browser, straight onto the home site`() {
+        // Leo boots directly into the browser full-screen; the portal is
+        // reached from the browser toolbar's Menu button. A launcher
+        // filter on any other activity would put a menu screen back in
+        // the way.
+        val browser = manifest.substringAfter("android:name=\".ui.BrowserActivity\"")
+            .substringBefore("/activity>")
         assertTrue(
-            "PortalActivity must have the MAIN launcher intent filter",
-            portal.contains("android.intent.action.MAIN"),
+            "BrowserActivity must have the MAIN launcher intent filter",
+            browser.contains("android.intent.action.MAIN"),
+        )
+        assertTrue(
+            "BrowserActivity must be a Leanback launcher target",
+            browser.contains("android.intent.category.LEANBACK_LAUNCHER"),
+        )
+        val portal = manifest.substringAfter("android:name=\".ui.PortalActivity\"")
+            .substringBefore("/activity>")
+        assertTrue(
+            "PortalActivity must not be a launcher entry any more",
+            !portal.contains("android.intent.action.MAIN"),
         )
     }
 

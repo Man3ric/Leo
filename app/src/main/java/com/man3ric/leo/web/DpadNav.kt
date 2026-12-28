@@ -8,18 +8,45 @@ package com.man3ric.leo.web
  * streaming site has) cannot be reached at all without a mouse cursor —
  * which on a TV remote is slow and miserable.
  *
- * This script is the fix, injected at document start: on an arrow key it
- * finds the best interactive element in that direction (a poster, link,
- * button), focuses it, outlines it, and scrolls it into view — which is
- * what drags a sideways row along. When nothing interactive lies that way,
- * it scrolls the nearest container that can scroll. ENTER/OK activates the
- * highlighted element. Text fields are left alone (the caret keys work
- * natively there), and so is a focused <video> element (sites use the
- * arrows to seek).
+ * This script is the fix, injected at document start. On an arrow key it
+ * looks for the next interactive element in that direction and moves Leo's
+ * focus ring onto it, scrolling it into view — which is what drags a
+ * sideways row along. ENTER/OK activates the highlighted element. Text
+ * fields are left alone (the caret keys work natively there), and so is a
+ * focused <video> element (sites use the arrows to seek).
+ *
+ * The search is deliberately **tiered**, because the naive version (nearest
+ * centre in the pressed direction) is chaos on a real homepage: pressing
+ * RIGHT on the last visible poster jumps diagonally to whatever sits
+ * below-right, pressing LEFT can land on the site logo, and the fixed
+ * header steals highlights from the movies under it. The tiers are:
+ *
+ * 1. **Same band** — for LEFT/RIGHT, elements whose vertical span overlaps
+ *    the current element's (i.e. the same movie row). The next poster wins
+ *    even if it is scrolled off-screen, because the ring then pulls it in.
+ * 2. **Scroll, then look again** — if nothing in the band lies that way,
+ *    scroll the nearest container that can scroll that way (a virtualised
+ *    carousel renders its next posters on scroll) and search the band once
+ *    more.
+ * 3. **Any direction** — the nearest remaining element that way (the next
+ *    row, the header). Only now may focus leave the row.
+ * 4. **Scroll** — if nothing is focusable that way at all, scroll the
+ *    page/container the plain way.
+ *
+ * Distances are edge-to-edge along the pressed axis with a strict
+ * centre-line test, so LEFT can never land on something to the right.
+ * When nothing is highlighted yet, the anchor is a virtual point at the
+ * viewport edge the user is pressing *from* (e.g. top-centre for DOWN),
+ * which makes the first press land on the first logical element instead
+ * of whatever happens to sit at screen centre.
+ *
+ * Every arrow/OK press also synthesises a mousemove at screen centre:
+ * web players wake their controls on mousemove, and a remote produces
+ * none — without this, fullscreen playback shows controls never.
  *
  * Written in ES5 on purpose, like the rest of the shim: the engines that
- * need it most are the old ones. No template literals, no `$` (this string
- * is a Kotlin raw string, so `$` would interpolate).
+ * need it most are the old ones. No template literals, and no dollar
+ * signs anywhere in the script (Kotlin raw strings interpolate them).
  */
 object DpadNav {
 
@@ -44,6 +71,7 @@ object DpadNav {
   if (window.__leoDpad) return;
   window.__leoDpad = true;
   var FOCUS_CLASS = '__leoFocus';
+  var CANDIDATE_SEL = 'a[href],button,input,select,textarea,[tabindex],[role="button"],[role="link"],[contenteditable="true"],[onclick]';
   try {
     var style = document.createElement('style');
     style.textContent = '.__leoFocus{outline:3px solid __LEO_ACCENT__ !important;outline-offset:2px !important;}';
@@ -68,18 +96,20 @@ object DpadNav {
     }
   }
 
+  function styleOk(el) {
+    var s = null;
+    try { s = window.getComputedStyle(el); } catch (e) { return false; }
+    return !!s && s.display !== 'none' && s.visibility !== 'hidden' && s.opacity !== '0';
+  }
+
   function usableRect(el) {
     var r = el.getBoundingClientRect();
     if (!r || (r.width === 0 && r.height === 0)) return null;
-    var s = null;
-    try { s = window.getComputedStyle(el); } catch (e) { return null; }
-    if (!s || s.display === 'none' || s.visibility === 'hidden' || s.opacity === '0') return null;
-    return r;
+    return styleOk(el) ? r : null;
   }
 
   function candidates() {
-    var sel = 'a[href],button,input,select,textarea,[tabindex],[role="button"],[role="link"],[contenteditable="true"],[onclick]';
-    var list = document.querySelectorAll(sel);
+    var list = document.querySelectorAll(CANDIDATE_SEL);
     var out = [];
     for (var i = 0; i < list.length; i++) {
       var el = list[i];
@@ -91,7 +121,8 @@ object DpadNav {
           (el.getAttribute('role') === 'button') || el.getAttribute('onclick') !== null;
         if (!interactive) continue;
       }
-      if (!usableRect(el)) continue;
+      var r = el.getBoundingClientRect();
+      if (!r || (r.width === 0 && r.height === 0)) continue;
       out.push(el);
     }
     return out;
@@ -101,35 +132,56 @@ object DpadNav {
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   }
 
-  function findInDirection(dx, dy) {
-    var anchorEl = (current && document.contains(current)) ? current : null;
-    var anchorRect;
-    if (anchorEl) {
-      anchorRect = anchorEl.getBoundingClientRect();
-    } else {
-      anchorRect = {
-        left: 0, top: 0, width: window.innerWidth, height: window.innerHeight
-      };
+  function overlapOf(a1, a2, b1, b2) {
+    return Math.min(a2, b2) - Math.max(a1, b1);
+  }
+
+  function resolveAnchor() {
+    var ae = document.activeElement;
+    if (ae && ae !== document.body && ae !== document.documentElement && ae.tagName) {
+      var ours = false;
+      try { ours = !!(ae.classList && ae.classList.contains(FOCUS_CLASS)); } catch (e) {}
+      if (ours || ae.__leoMarked) return ae;
+      try {
+        if (ae.matches && ae.matches(CANDIDATE_SEL) && usableRect(ae)) return ae;
+      } catch (e) {}
     }
+    if (current && document.contains(current) && usableRect(current)) return current;
+    return null;
+  }
+
+  function virtualAnchor(dx, dy) {
+    var w = window.innerWidth, h = window.innerHeight;
+    if (dx > 0) return { left: 0, top: h / 2 - 1, right: 1, bottom: h / 2 + 1, width: 1, height: 2 };
+    if (dx < 0) return { left: w - 1, top: h / 2 - 1, right: w, bottom: h / 2 + 1, width: 1, height: 2 };
+    if (dy > 0) return { left: w / 2 - 1, top: 0, right: w / 2 + 1, bottom: 1, width: 2, height: 1 };
+    return { left: w / 2 - 1, top: h - 1, right: w / 2 + 1, bottom: h, width: 2, height: 1 };
+  }
+
+  function findBest(anchorRect, dx, dy, bandRequired) {
     var a = centerOf(anchorRect);
     var best = null;
     var bestScore = Infinity;
     var list = candidates();
     for (var i = 0; i < list.length; i++) {
       var el = list[i];
-      if (el === anchorEl) continue;
-      var c = centerOf(el.getBoundingClientRect());
-      var primary = 0;
-      var perp = 0;
-      if (dx !== 0) {
-        primary = (c.x - a.x) * dx;
-        perp = Math.abs(c.y - a.y);
-      } else {
-        primary = (c.y - a.y) * dy;
-        perp = Math.abs(c.x - a.x);
-      }
-      if (primary <= 2) continue;
-      var score = primary * 8 + perp * 3;
+      var r = el.getBoundingClientRect();
+      var c = centerOf(r);
+      var primaryCenter = dx !== 0 ? (c.x - a.x) * dx : (c.y - a.y) * dy;
+      if (primaryCenter <= 2) continue;
+      var ov = dx !== 0
+        ? overlapOf(anchorRect.top, anchorRect.bottom, r.top, r.bottom)
+        : overlapOf(anchorRect.left, anchorRect.right, r.left, r.right);
+      if (bandRequired && ov <= 0) continue;
+      if (!styleOk(el)) continue;
+      var gap;
+      if (dx > 0) gap = r.left - anchorRect.right;
+      else if (dx < 0) gap = anchorRect.left - r.right;
+      else if (dy > 0) gap = r.top - anchorRect.bottom;
+      else gap = anchorRect.top - r.bottom;
+      if (gap < 0) gap = 0;
+      var perp = dx !== 0 ? Math.abs(c.y - a.y) : Math.abs(c.x - a.x);
+      var score = gap * 10 + perp * 3;
       if (score < bestScore) {
         bestScore = score;
         best = el;
@@ -138,7 +190,23 @@ object DpadNav {
     return best;
   }
 
-  function focusElement(el, dx) {
+  function findInDirection(dx, dy) {
+    var anchorEl = resolveAnchor();
+    var anchorRect = anchorEl ? anchorEl.getBoundingClientRect() : virtualAnchor(dx, dy);
+    var hit = findBest(anchorRect, dx, dy, true);
+    if (hit) return hit;
+    var from = anchorEl || document.body;
+    if (from && scrollContainerStep(from, dx, dy)) {
+      if (anchorEl && document.contains(anchorEl)) {
+        anchorRect = anchorEl.getBoundingClientRect();
+      }
+      hit = findBest(anchorRect, dx, dy, true);
+      if (hit) return hit;
+    }
+    return findBest(anchorRect, dx, dy, false);
+  }
+
+  function focusElement(el) {
     if (el.getAttribute && el.getAttribute('tabindex') === null) {
       el.setAttribute('tabindex', '-1');
       el.__leoMarked = true;
@@ -148,11 +216,7 @@ object DpadNav {
       try { el.focus(); } catch (e2) {}
     }
     try {
-      el.scrollIntoView({
-        block: 'nearest',
-        inline: dx !== 0 ? 'center' : 'nearest',
-        behavior: 'auto'
-      });
+      el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'auto' });
     } catch (e) {
       try { el.scrollIntoView(false); } catch (e2) {}
     }
@@ -193,6 +257,15 @@ object DpadNav {
     return !!(root && tryScroll(root, dx, dy));
   }
 
+  function scrollContainerStep(from, dx, dy) {
+    var node = from ? from.parentElement : null;
+    while (node && node !== document.body && node !== document.documentElement) {
+      if (tryScroll(node, dx, dy)) return true;
+      node = node.parentElement;
+    }
+    return false;
+  }
+
   function directionOf(e) {
     if (e.key === 'ArrowRight' || e.keyCode === 39) return { x: 1, y: 0 };
     if (e.key === 'ArrowLeft' || e.keyCode === 37) return { x: -1, y: 0 };
@@ -213,20 +286,31 @@ object DpadNav {
     return false;
   }
 
+  function wakeControls() {
+    try {
+      document.dispatchEvent(new MouseEvent('mousemove', {
+        bubbles: true, cancelable: true,
+        clientX: Math.round(window.innerWidth / 2),
+        clientY: Math.round(window.innerHeight / 2)
+      }));
+    } catch (e) {}
+  }
+
   document.addEventListener('keydown', function (e) {
     var target = e.target;
     if (isEditable(target)) return;
+    wakeControls();
     if (target && target.tagName === 'VIDEO') return;
     var dir = directionOf(e);
     if (dir) {
       var el = findInDirection(dir.x, dir.y);
       if (el) {
-        focusElement(el, dir.x);
+        focusElement(el);
         e.preventDefault();
         e.stopPropagation();
         return;
       }
-      var from = (current && document.contains(current)) ? current : document.body;
+      var from = current && document.contains(current) ? current : document.body;
       if (from && scrollStep(from, dir.x, dir.y)) {
         e.preventDefault();
         e.stopPropagation();

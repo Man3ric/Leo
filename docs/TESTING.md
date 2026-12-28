@@ -103,7 +103,9 @@ Work down this list, in order:
 
 ### Using Leo with the remote
 
-Leo boots **full-screen with no toolbar**, straight on Cinejoy.
+Leo boots **full-screen with no toolbar**, straight on Cinejoy. The app's
+menu (sites, settings, history, bookmarks) is behind the toolbar's
+**Menu** button — there is no menu screen in the way any more.
 
 - **MENU button** on the remote (INFO works too) floats the toolbar over
   the page. Press MENU again — or simply stop pressing buttons for a few
@@ -116,7 +118,9 @@ Leo boots **full-screen with no toolbar**, straight on Cinejoy.
   focusable scrolls the page or row instead.
 - **BACK** goes back a page. With the toolbar showing, BACK tucks it away
   first; at the very start of the history it brings the toolbar up, and
-  once more leaves Leo.
+  once more leaves Leo. Inside the Leo player or a page's fullscreen
+  video, BACK (or MENU) simply leaves fullscreen — you can never be
+  trapped in a player again.
 - To type an address: **MENU** → **OK** on the URL field → type → **ENTER**.
   Afterwards the keyboard closes and the D-pad belongs to the page again.
 
@@ -124,6 +128,11 @@ Two settings exist for awkward sites (**Menu → Settings**):
 
 - **Remote navigation (D-pad): off** — for the rare player that grabs the
   arrow keys for itself. Arrows then scroll the page the plain WebView way.
+- **Leo player for streams: on** (the default) — when a film starts
+  playing in the page, Leo hands it to its own fullscreen player: any
+  D-pad press shows the controls (seek, volume, time), they tuck away
+  after a few seconds, and BACK returns to the page. No hunting for the
+  site's fullscreen button. Turn it off to stay in the site's player.
 - **Reduce animations: on** (the default) — flattens CSS animation and
   transitions, which a small TV GPU otherwise spends its time compositing.
   Try it off if a site's loading spinner or carousel behaves oddly.

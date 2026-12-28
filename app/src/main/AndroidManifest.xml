@@ -31,11 +31,17 @@
         android:theme="@style/Theme.Leo"
         android:usesCleartextTraffic="true">
 
+        <!--
+          The browser is the front door: launching Leo opens Cinejoy
+          full-screen immediately. The portal (sites, settings, history)
+          is one MENU press away inside the browser toolbar.
+        -->
         <activity
-            android:name=".ui.PortalActivity"
+            android:name=".ui.BrowserActivity"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|density"
             android:exported="true"
-            android:launchMode="singleTask">
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustNothing">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
@@ -44,11 +50,16 @@
         </activity>
 
         <activity
-            android:name=".ui.BrowserActivity"
+            android:name=".ui.PlayerActivity"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|density"
             android:exported="false"
-            android:launchMode="singleTask"
-            android:windowSoftInputMode="adjustNothing" />
+            android:launchMode="singleTask" />
+
+        <activity
+            android:name=".ui.PortalActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|density"
+            android:exported="false"
+            android:launchMode="singleTask" />
 
         <activity
             android:name=".ui.DiagnosticsActivity"

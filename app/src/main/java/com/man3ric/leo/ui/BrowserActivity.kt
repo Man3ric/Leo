@@ -64,6 +64,9 @@ class BrowserActivity : ComponentActivity() {
     /** True while a page video owns the screen; the toolbar stays away. */
     private var fullscreenActive = false
 
+    /** True between launching the Leo player and coming back from it. */
+    private var awaitingPlayerReturn = false
+
     private val handler = Handler(Looper.getMainLooper())
 
     /** Tucks the toolbar away after a few seconds without a key press. */
@@ -137,6 +140,23 @@ class BrowserActivity : ComponentActivity() {
         // unknown TV, so the reason is written where Diagnostics can show it.
         host.onLoadError = { url, reason ->
             prefs.recordFailure("could not load $url — $reason")
+        }
+        host.nativePlayerEnabled = prefs.preferNativePlayer
+        host.onOpenNativePlayer = { url, positionMs, headers ->
+            awaitingPlayerReturn = true
+            startActivity(
+                Intent(this, PlayerActivity::class.java)
+                    .putExtra(PlayerActivity.EXTRA_URL, url)
+                    .putExtra(PlayerActivity.EXTRA_POSITION_MS, positionMs)
+                    .putStringArrayExtra(
+                        PlayerActivity.EXTRA_HEADER_KEYS,
+                        headers.keys.toTypedArray(),
+                    )
+                    .putStringArrayExtra(
+                        PlayerActivity.EXTRA_HEADER_VALUES,
+                        headers.values.toTypedArray(),
+                    ),
+            )
         }
 
         wireToolbar()
@@ -342,6 +362,10 @@ class BrowserActivity : ComponentActivity() {
     private fun wireBack() {
         onBackPressedDispatcher.addCallback(this) {
             when {
+                // In page fullscreen, BACK leaves fullscreen — the site's
+                // own controls may never appear for a remote user.
+                fullscreenActive -> host.exitFullscreen()
+
                 urlField.hasFocus() -> {
                     // Typing: BACK closes the keyboard, nothing more.
                     urlField.clearFocus()
@@ -407,7 +431,10 @@ class BrowserActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) applyImmersive()
+        if (hasFocus) {
+            applyImmersive()
+            host.pokeRendering()
+        }
     }
 
     /** Hides the system bars. Leo is full-screen; the page is the app. */
@@ -440,6 +467,11 @@ class BrowserActivity : ComponentActivity() {
     }
 
     private fun toggleChrome() {
+        // In page fullscreen MENU means "get me out of this".
+        if (fullscreenActive) {
+            host.exitFullscreen()
+            return
+        }
         if (chromeVisible) {
             if (::urlField.isInitialized && urlField.hasFocus()) {
                 urlField.clearFocus()
@@ -478,6 +510,12 @@ class BrowserActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         applyImmersive()
+        if (awaitingPlayerReturn) {
+            // Back from the Leo player: give the web player a minute
+            // before the handoff may hijack it again.
+            awaitingPlayerReturn = false
+            host.noteNativePlayerClosed()
+        }
         host.webView?.onResume()
     }
 
@@ -506,6 +544,7 @@ class BrowserActivity : ComponentActivity() {
                     progressBar.visibility = View.GONE
                     host.currentUrl()?.let { urlField.setText(it) }
                     refreshSaveButton()
+                    host.pokeRendering()
                 }
 
                 BrowserHost.State.ERROR -> {
@@ -530,6 +569,7 @@ class BrowserActivity : ComponentActivity() {
             fullscreenActive = fullscreen
             if (fullscreen) {
                 hideChrome()
+                host.requestPageFocus()
             } else {
                 applyImmersive()
             }

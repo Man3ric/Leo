@@ -656,6 +656,26 @@ renderer asks for IMPORTANT priority so the LMK leaves it alone, and a
 Reduce-animations setting (on by default) flattens CSS motion a small SoC
 struggles to composite.
 
+**TV round four (2026-12-27, late).** The round-three navigation was
+*correct in spirit, chaotic in practice*: centre-distance scoring let
+diagonal elements in other rows (and the fixed header) steal the
+highlight, LEFT could land rightwards, and the anchor desynced from the
+real focus. The search is now tiered — same-band first (which is what
+keeps RIGHT inside a movie row), then scroll-and-retry for virtualised
+carousels, then any-direction — anchored on the actual `activeElement`
+with a virtual edge anchor for the first press, and every press
+synthesises the mousemove web players wait for before showing controls.
+Fullscreen got an exit that does not depend on the site (MENU/BACK leave
+it), the first frame is poked into drawing (the black-until-any-key
+symptom), the launcher entry moved from the portal to the browser (Leo
+boots straight onto Cinejoy; the portal is the toolbar's Menu button),
+and the portal lost its tagline — the menu says "Leo" and nothing else.
+The site's player problem is answered properly rather than worked
+around: when a page video is actually playing, BrowserHost hands the
+stream (direct URL, or the sniffed MSE playlist with its headers) to a
+native Media3 Leo player — fullscreen by construction, remote-first
+controls, no fullscreen button to hunt.
+
 ### M2 — Playback (gate: 1080p fullscreen playback for 30 min, hardware decode confirmed)
 - Fullscreen video host + `onShowCustomView` handling, keep-awake
 - EME permission grant, DRM probe surfaced in the UI

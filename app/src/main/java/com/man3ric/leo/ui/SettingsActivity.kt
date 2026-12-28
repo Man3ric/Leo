@@ -34,6 +34,7 @@ class SettingsActivity : ComponentActivity() {
         val safeBrowsingButton = findViewById<Button>(R.id.button_toggle_safe_browsing)
         val dpadNavButton = findViewById<Button>(R.id.button_toggle_dpad_nav)
         val reduceMotionButton = findViewById<Button>(R.id.button_toggle_reduce_motion)
+        val nativePlayerButton = findViewById<Button>(R.id.button_toggle_native_player)
 
         findViewById<Button>(R.id.button_settings_close).setOnClickListener { finish() }
 
@@ -64,6 +65,10 @@ class SettingsActivity : ComponentActivity() {
             reduceMotionButton.text = getString(
                 if (prefs.reduceMotion) R.string.settings_reduce_motion_on
                 else R.string.settings_reduce_motion_off,
+            )
+            nativePlayerButton.text = getString(
+                if (prefs.preferNativePlayer) R.string.settings_native_player_on
+                else R.string.settings_native_player_off,
             )
         }
 
@@ -105,6 +110,10 @@ class SettingsActivity : ComponentActivity() {
         }
         reduceMotionButton.setOnClickListener {
             prefs.reduceMotion = !prefs.reduceMotion
+            render()
+        }
+        nativePlayerButton.setOnClickListener {
+            prefs.preferNativePlayer = !prefs.preferNativePlayer
             render()
         }
 

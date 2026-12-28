@@ -27,14 +27,6 @@
             android:textSize="@dimen/text_display"
             android:textStyle="bold" />
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/space_xs"
-            android:text="@string/portal_tagline"
-            android:textColor="@color/leo_text_dim"
-            android:textSize="@dimen/text_body" />
-
         <!--
           The home site, at the top and twice the size of everything else.
           This is the app's front door: one press and the film is loading.

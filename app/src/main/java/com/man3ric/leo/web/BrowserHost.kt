@@ -30,6 +30,7 @@ import com.man3ric.leo.core.DeviceProfile
 import com.man3ric.leo.core.PrefStore
 import com.man3ric.leo.core.SiteEntry
 import com.man3ric.leo.R
+import org.json.JSONObject
 import java.io.ByteArrayInputStream
 
 /**
@@ -103,6 +104,25 @@ class BrowserHost(
      */
     var onLoadError: ((url: String, description: String) -> Unit)? = null
 
+    /** Leo's native player handoff switch (Settings -> Leo player). */
+    var nativePlayerEnabled: Boolean = true
+
+    /** A stream was found playing in the page; the activity opens the Leo player. */
+    var onOpenNativePlayer: ((url: String, positionMs: Long, headers: Map<String, String>) -> Unit)? =
+        null
+
+    @Volatile
+    private var sniffedPlaylistUrl: String = ""
+
+    @Volatile
+    private var sniffedPlaylistHeaders: Map<String, String> = emptyMap()
+
+    @Volatile
+    private var sniffedPlaylistAt: Long = 0L
+
+    private var lastHandoffAt: Long = 0L
+    private var suppressHandoffUntil: Long = 0L
+
     /**
      * Creates and configures the WebView. Call once per Activity.
      *
@@ -151,6 +171,7 @@ class BrowserHost(
         // call was missing — the function existed but nothing invoked it, so
         // on supporting providers the shim simply never ran.)
         injectShim(web)
+        startPolling(web)
         web.setDownloadListener { url, userAgent, contentDisposition, mimeType, contentLength ->
             onDownload?.invoke(url, userAgent, contentDisposition, mimeType, contentLength)
         }
@@ -206,6 +227,23 @@ class BrowserHost(
             webView?.requestFocus()
         } catch (t: Throwable) {
             // A dead renderer must not take the key handling down with it.
+        }
+    }
+
+    /**
+     * Asks the WebView to draw again.
+     *
+     * Some TV WebViews leave the first frame undrawn — a black page until
+     * any key press happens to invalidate the surface. An explicit poke on
+     * load-finish and on window focus is the cheap cure.
+     */
+    fun pokeRendering() {
+        val web = webView ?: return
+        try {
+            web.invalidate()
+            web.postInvalidateOnAnimation()
+        } catch (t: Throwable) {
+            // A dead renderer will be rebuilt by the gone-handler.
         }
     }
 
@@ -471,6 +509,7 @@ class BrowserHost(
             view: WebView,
             request: WebResourceRequest,
         ): WebResourceResponse? {
+            notePlaylistRequest(request)
             if (!plan.blockAds) return null
             if (request.isForMainFrame) return null
             val url = request.url?.toString() ?: return null
@@ -498,6 +537,7 @@ class BrowserHost(
 
         override fun onPageFinished(view: WebView, url: String) {
             listener.onStateChanged(State.LOADED)
+            view.invalidate()
             listener.onProgress(100)
             if (url.startsWith("http")) prefs.recordVisit(url)
         }
@@ -564,6 +604,17 @@ class BrowserHost(
             view: WebView,
             request: WebResourceRequest,
         ): Boolean {
+            if (nativePlayerEnabled && request.isForMainFrame) {
+                val target = request.url?.toString().orEmpty()
+                if (isDirectMediaUrl(target)) {
+                    onOpenNativePlayer?.invoke(
+                        target,
+                        0L,
+                        mapOf("User-Agent" to plan.userAgent),
+                    )
+                    return true
+                }
+            }
             val scheme = request.url?.scheme?.lowercase() ?: return false
             // http and https are the web. `about:blank` is what a pop-up
             // starts life as, and `blob:` is what a MediaSource player
@@ -706,19 +757,132 @@ class BrowserHost(
         }
 
         override fun onHideCustomView() {
-            val view = customView
-            val host = fullscreenHost
-            if (view != null && host != null) host.removeView(view)
-            host?.visibility = View.GONE
-            customView = null
-            activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            listener.onFullscreenChanged(false)
-            // Tell the page last, and only once: several players keep the
-            // video paused forever if onCustomViewHidden() never arrives.
-            val callback = customCallback
-            customCallback = null
-            callback?.onCustomViewHidden()
+            hideCustomViewNow()
         }
+    }
+
+    /**
+     * Leaves page fullscreen video, if any. MENU/BACK in fullscreen call
+     * this: a remote user whose player controls never appear (they wake on
+     * mousemove) must never be trapped in a black rectangle.
+     */
+    fun exitFullscreen() {
+        if (customView != null) hideCustomViewNow()
+    }
+
+    private fun hideCustomViewNow() {
+        val view = customView
+        val host = fullscreenHost
+        if (view != null && host != null) host.removeView(view)
+        host?.visibility = View.GONE
+        customView = null
+        activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        listener.onFullscreenChanged(false)
+        // Tell the page last, and only once: several players keep the
+        // video paused forever if onCustomViewHidden() never arrives.
+        val callback = customCallback
+        customCallback = null
+        callback?.onCustomViewHidden()
+    }
+
+    /** The user just came back from the Leo player: do not re-hijack for a while. */
+    fun noteNativePlayerClosed() {
+        suppressHandoffUntil = SystemClock.elapsedRealtime() + HANDOFF_SUPPRESS_MILLIS
+    }
+
+    /**
+     * Polls the page for a playing <video> and hands it to the Leo player.
+     *
+     * The probe takes the largest video on the page. A direct media URL is
+     * handed over as-is; a blob: (MSE) URL cannot be, so the most recent
+     * playlist request the host sniffed (.m3u8/.mpd) is used instead — MSE
+     * players fetch their playlists over the network, where we can see
+     * them, and the headers they sent ride along.
+     */
+    private fun startPolling(web: WebView) {
+        web.postDelayed(
+            object : Runnable {
+                override fun run() {
+                    if (released || webView !== web) return
+                    pollVideo(web)
+                    web.postDelayed(this, VIDEO_POLL_MILLIS)
+                }
+            },
+            VIDEO_POLL_MILLIS,
+        )
+    }
+
+    private fun pollVideo(web: WebView) {
+        if (!nativePlayerEnabled || released) return
+        try {
+            web.evaluateJavascript(VIDEO_PROBE_SCRIPT) { result -> onVideoProbe(result) }
+        } catch (t: Throwable) {
+            // A page that refuses the probe is left in peace.
+        }
+    }
+
+    private fun onVideoProbe(result: String?) {
+        if (result.isNullOrBlank() || result == "null") return
+        val obj = try {
+            JSONObject(result.trim())
+        } catch (t: Throwable) {
+            return
+        }
+        val src = obj.optString("src", "")
+        val paused = obj.optBoolean("p", true)
+        val readyState = obj.optInt("r", 0)
+        val positionSec = obj.optDouble("t", 0.0)
+        if (paused || readyState < 2) return
+
+        val now = SystemClock.elapsedRealtime()
+        if (now < suppressHandoffUntil || now - lastHandoffAt < HANDOFF_COOLDOWN_MILLIS) return
+
+        val chosenUrl: String
+        val headers = mutableMapOf<String, String>()
+        when {
+            isDirectMediaUrl(src) -> chosenUrl = src
+
+            (src.startsWith("blob:") || src.isBlank()) &&
+                sniffedPlaylistUrl.isNotBlank() &&
+                now - sniffedPlaylistAt < PLAYLIST_FRESH_MILLIS -> {
+                chosenUrl = sniffedPlaylistUrl
+                headers.putAll(sniffedPlaylistHeaders)
+            }
+
+            else -> return
+        }
+
+        lastHandoffAt = now
+        if (!headers.containsKey("User-Agent")) headers["User-Agent"] = plan.userAgent
+        pauseWebVideos()
+        onOpenNativePlayer?.invoke(chosenUrl, (positionSec * 1000).toLong(), headers)
+    }
+
+    private fun pauseWebVideos() {
+        try {
+            webView?.evaluateJavascript(PAUSE_VIDEOS_SCRIPT, null)
+        } catch (t: Throwable) {
+            // The native player covers the screen anyway.
+        }
+    }
+
+    private fun notePlaylistRequest(request: WebResourceRequest) {
+        val url = request.url?.toString() ?: return
+        val path = url.substringBefore('?').substringBefore('#').lowercase()
+        if (!path.endsWith(".m3u8") && !path.endsWith(".mpd")) return
+        sniffedPlaylistUrl = url
+        sniffedPlaylistHeaders = try {
+            HashMap(request.requestHeaders)
+        } catch (t: Throwable) {
+            emptyMap()
+        }
+        sniffedPlaylistAt = SystemClock.elapsedRealtime()
+    }
+
+    private fun isDirectMediaUrl(url: String): Boolean {
+        if (!url.startsWith("http")) return false
+        val path = url.substringBefore('?').substringBefore('#').lowercase()
+        return MEDIA_EXTENSIONS.any { path.endsWith(it) }
     }
 
         /** Used while tearing down, so Chromium never calls back into a dead view. */
@@ -753,5 +917,25 @@ class BrowserHost(
 
         /** Minimum gap between automatic WebView rebuilds after a renderer death. */
         const val RENDERER_RECREATE_GUARD_MILLIS = 10_000L
+
+        const val VIDEO_POLL_MILLIS = 1_000L
+        const val HANDOFF_COOLDOWN_MILLIS = 20_000L
+        const val HANDOFF_SUPPRESS_MILLIS = 60_000L
+        const val PLAYLIST_FRESH_MILLIS = 10 * 60_000L
+
+        val MEDIA_EXTENSIONS: List<String> =
+            listOf(".m3u8", ".mpd", ".mp4", ".webm", ".mov", ".m4v")
+
+        /** Largest <video> on the page, as JSON. duration is unused: live has none. */
+        val VIDEO_PROBE_SCRIPT: String =
+            "(function(){try{var vs=document.querySelectorAll('video');var best=null;var ba=-1;" +
+                "for(var i=0;i<vs.length;i++){var v=vs[i];var r=v.getBoundingClientRect();" +
+                "var a=r.width*r.height;if(a>ba){ba=a;best=v;}}if(!best)return null;" +
+                "return {src:best.currentSrc||best.src||'',t:best.currentTime||0," +
+                "d:best.duration||0,p:best.paused,r:best.readyState};}catch(e){return null;}})()"
+
+        val PAUSE_VIDEOS_SCRIPT: String =
+            "(function(){try{var vs=document.querySelectorAll('video');" +
+                "for(var i=0;i<vs.length;i++){try{vs[i].pause();}catch(e){}}}catch(e){}})()"
     }
 }

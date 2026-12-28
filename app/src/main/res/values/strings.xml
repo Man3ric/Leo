@@ -2,7 +2,6 @@
 <resources>
     <string name="app_name">Leo</string>
 
-    <string name="portal_tagline">Streaming browser</string>
     <string name="portal_browse">Browse</string>
     <string name="portal_sites">My sites</string>
     <string name="portal_history">History</string>
@@ -92,6 +91,12 @@
     <string name="settings_remote_nav_off">Remote navigation (D-pad): off</string>
     <string name="settings_reduce_motion_on">Reduce animations: on</string>
     <string name="settings_reduce_motion_off">Reduce animations: off</string>
+    <string name="settings_native_player_on">Leo player for streams: on</string>
+    <string name="settings_native_player_off">Leo player for streams: off</string>
+    <string name="player_hint">◀ ▶ seek · ▲ ▼ volume · OK pause · BACK exit</string>
+    <string name="player_volume">Volume %1$d</string>
+    <string name="player_glyph_play">▶</string>
+    <string name="player_glyph_pause">||</string>
     <string name="settings_native_player">Prefer the native player for direct media links</string>
     <string name="settings_about">About Leo</string>
 </resources>
