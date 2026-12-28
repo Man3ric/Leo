@@ -9,7 +9,10 @@
     android:layout_height="match_parent"
     android:background="@color/leo_black">
 
-    <SurfaceView
+    <!-- TextureView, not SurfaceView: it composites like any other view,
+         so video cannot vanish behind a hole-punch failure on cheap TV
+         compositors (audio playing over black was the symptom). -->
+    <TextureView
         android:id="@+id/player_surface"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />

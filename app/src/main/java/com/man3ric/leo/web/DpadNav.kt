@@ -286,14 +286,65 @@ object DpadNav {
     return false;
   }
 
+  // Web players hide their controls after a short idle; a real mouse
+  // moving resets that timer, so every D-pad press pretends to move one.
+  // The events must be targeted at the element under the point: an event
+  // dispatched on document propagates to window, never down into the
+  // player element that is actually listening. Centre covers players
+  // listening on the video/wrapper; the bottom strip covers players
+  // listening on the control bar itself (where the servers icon lives).
+  // A keep-awake interval re-emits while the user is active, because
+  // walking a row of server buttons takes longer than the hide timer.
+  var wakeTimer = null;
+  var lastWakeAt = 0;
+  var wakeFlip = 1;
+
+  function emitWakeAt(x, y) {
+    var targets = [];
+    var el = null;
+    try { el = document.elementFromPoint(x, y); } catch (e) {}
+    if (el) targets.push(el);
+    if (document.body) targets.push(document.body);
+    for (var i = 0; i < targets.length; i++) {
+      var tgt = targets[i];
+      try {
+        tgt.dispatchEvent(new MouseEvent('mousemove', {
+          bubbles: true, cancelable: true, clientX: x, clientY: y
+        }));
+      } catch (e) {}
+      try {
+        tgt.dispatchEvent(new PointerEvent('pointermove', {
+          bubbles: true, cancelable: true, clientX: x, clientY: y
+        }));
+      } catch (e) {}
+      try {
+        tgt.dispatchEvent(new MouseEvent('mouseover', {
+          bubbles: true, cancelable: true, clientX: x, clientY: y
+        }));
+      } catch (e) {}
+    }
+  }
+
+  function emitWake() {
+    wakeFlip = -wakeFlip;
+    var w = window.innerWidth, h = window.innerHeight;
+    emitWakeAt(Math.round(w / 2) + wakeFlip * 3, Math.round(h / 2) + wakeFlip * 2);
+    emitWakeAt(Math.round(w / 2), Math.max(0, h - 48));
+  }
+
   function wakeControls() {
-    try {
-      document.dispatchEvent(new MouseEvent('mousemove', {
-        bubbles: true, cancelable: true,
-        clientX: Math.round(window.innerWidth / 2),
-        clientY: Math.round(window.innerHeight / 2)
-      }));
-    } catch (e) {}
+    lastWakeAt = Date.now();
+    emitWake();
+    if (!wakeTimer) {
+      wakeTimer = setInterval(function () {
+        if (Date.now() - lastWakeAt > 20000) {
+          clearInterval(wakeTimer);
+          wakeTimer = null;
+          return;
+        }
+        emitWake();
+      }, 700);
+    }
   }
 
   document.addEventListener('keydown', function (e) {

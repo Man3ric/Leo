@@ -2,13 +2,13 @@ package com.man3ric.leo.ui
 
 import android.content.Context
 import android.media.AudioManager
+import android.graphics.SurfaceTexture
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
 import android.view.Surface
-import android.view.SurfaceHolder
-import android.view.SurfaceView
+import android.view.TextureView
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -19,6 +19,7 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -45,6 +46,12 @@ class PlayerActivity : ComponentActivity() {
     private var player: ExoPlayer? = null
     private var videoSurface: Surface? = null
     private var ended = false
+
+    /** True once prepare() has been issued; it happens only with a surface. */
+    private var prepared = false
+
+    /** Whether playback was running when the activity was last paused. */
+    private var wasPlaying = false
 
     private lateinit var controls: View
     private lateinit var centerLabel: TextView
@@ -76,30 +83,35 @@ class PlayerActivity : ComponentActivity() {
         currentLabel = findViewById(R.id.player_current)
         durationLabel = findViewById(R.id.player_duration)
 
-        findViewById<SurfaceView>(R.id.player_surface).holder.addCallback(
-            object : SurfaceHolder.Callback {
-                override fun surfaceCreated(holder: SurfaceHolder) {
-                    videoSurface = holder.surface
-                    bindSurface()
+        findViewById<TextureView>(R.id.player_surface).surfaceTextureListener =
+            object : TextureView.SurfaceTextureListener {
+                override fun onSurfaceTextureAvailable(
+                    surfaceTexture: SurfaceTexture,
+                    width: Int,
+                    height: Int,
+                ) {
+                    videoSurface = Surface(surfaceTexture)
+                    startPlaybackIfReady()
                 }
 
-                override fun surfaceChanged(
-                    holder: SurfaceHolder,
-                    format: Int,
+                override fun onSurfaceTextureSizeChanged(
+                    surfaceTexture: SurfaceTexture,
                     width: Int,
                     height: Int,
                 ) = Unit
 
-                override fun surfaceDestroyed(holder: SurfaceHolder) {
+                override fun onSurfaceTextureDestroyed(surfaceTexture: SurfaceTexture): Boolean {
                     videoSurface = null
                     try {
                         player?.clearVideoSurface()
                     } catch (t: Throwable) {
                         // The surface is gone either way.
                     }
+                    return true
                 }
-            },
-        )
+
+                override fun onSurfaceTextureUpdated(surfaceTexture: SurfaceTexture) = Unit
+            }
 
         buildPlayer()
         pokeControls()
@@ -148,15 +160,20 @@ class PlayerActivity : ComponentActivity() {
                     }
                     updateProgress()
                 }
+
+                override fun onPlayerError(error: PlaybackException) {
+                    pokeControls(getString(R.string.player_error))
+                }
             },
         )
         exo.setMediaSource(buildSource(MediaItem.fromUri(url), url, httpFactory))
         val startMs = intent.getLongExtra(EXTRA_POSITION_MS, 0L)
         if (startMs > 0) exo.seekTo(startMs)
-        exo.prepare()
-        exo.playWhenReady = true
         player = exo
-        bindSurface()
+        // prepare() waits until the TextureView has a surface (see
+        // startPlaybackIfReady): a player that starts decoding into no
+        // surface at all can stay audio-only with a black picture.
+        startPlaybackIfReady()
     }
 
     /** HLS/DASH/progressive, picked by the stream's own extension. */
@@ -173,13 +190,19 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
-    private fun bindSurface() {
+    /** Binds the video surface and starts playback, once both exist. */
+    private fun startPlaybackIfReady() {
+        val exo = player ?: return
         val surface = videoSurface ?: return
-        val current = player ?: return
         try {
-            if (surface.isValid) current.setVideoSurface(surface)
+            if (surface.isValid) exo.setVideoSurface(surface)
         } catch (t: Throwable) {
-            // A dead surface is recreated by the callback above.
+            // A dead surface is recreated by the listener above.
+        }
+        if (!prepared) {
+            prepared = true
+            exo.prepare()
+            exo.playWhenReady = true
         }
     }
 
@@ -320,7 +343,20 @@ class PlayerActivity : ComponentActivity() {
         currentLabel.text = PlayerTime.format(position)
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (wasPlaying && !ended) {
+            try {
+                player?.play()
+            } catch (t: Throwable) {
+                // Staying paused is safe; OK resumes.
+            }
+        }
+        wasPlaying = false
+    }
+
     override fun onPause() {
+        wasPlaying = player?.playWhenReady == true
         try {
             player?.pause()
         } catch (t: Throwable) {

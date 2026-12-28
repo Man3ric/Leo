@@ -237,11 +237,41 @@ class BrowserHost(
      * any key press happens to invalidate the surface. An explicit poke on
      * load-finish and on window focus is the cheap cure.
      */
+    /**
+     * Forces a frame out of the compositor.
+     *
+     * View.invalidate() alone does not do this on a hardware-accelerated
+     * WebView: the renderer composites into the surface itself and only
+     * produces frames when the page paints. The visible symptom was a
+     * black page that stayed black until the first D-pad press (our JS
+     * focus/scroll forced a paint). So the poke also asks the page to
+     * repaint (a resize dispatch plus a 1px scroll wiggle) and repeats
+     * itself a couple of times — right after a navigation the first
+     * frames are the ones that stall, and script-heavy apps repaint
+     * again as they hydrate.
+     */
     fun pokeRendering() {
+        applyRenderPoke()
+        val web = webView ?: return
+        try {
+            web.removeCallbacks(renderPokeRunnable)
+            web.postDelayed(renderPokeRunnable, FIRST_FRAME_RETRY_MILLIS)
+            web.postDelayed(renderPokeRunnable, FIRST_FRAME_RETRY_MILLIS * 2)
+        } catch (t: Throwable) {
+            // A dead renderer will be rebuilt by the gone-handler.
+        }
+    }
+
+    private val renderPokeRunnable = Runnable { applyRenderPoke() }
+
+    private fun applyRenderPoke() {
         val web = webView ?: return
         try {
             web.invalidate()
             web.postInvalidateOnAnimation()
+            web.requestLayout()
+            web.onResume()
+            web.evaluateJavascript(FIRST_FRAME_NUDGE_SCRIPT, null)
         } catch (t: Throwable) {
             // A dead renderer will be rebuilt by the gone-handler.
         }
@@ -918,6 +948,7 @@ class BrowserHost(
         /** Minimum gap between automatic WebView rebuilds after a renderer death. */
         const val RENDERER_RECREATE_GUARD_MILLIS = 10_000L
 
+        const val FIRST_FRAME_RETRY_MILLIS = 450L
         const val VIDEO_POLL_MILLIS = 1_000L
         const val HANDOFF_COOLDOWN_MILLIS = 20_000L
         const val HANDOFF_SUPPRESS_MILLIS = 60_000L
@@ -933,6 +964,16 @@ class BrowserHost(
                 "var a=r.width*r.height;if(a>ba){ba=a;best=v;}}if(!best)return null;" +
                 "return {src:best.currentSrc||best.src||'',t:best.currentTime||0," +
                 "d:best.duration||0,p:best.paused,r:best.readyState};}catch(e){return null;}})()"
+
+        /**
+         * Makes the page repaint: a resize event forces layout+paint in the
+         * renderer, and the 1px scroll wiggle guarantees a compositor frame.
+         * Single quotes only, so the Kotlin string needs no escapes.
+         */
+        val FIRST_FRAME_NUDGE_SCRIPT: String =
+            "(function(){try{window.dispatchEvent(new Event('resize'));}catch(e){}" +
+                "try{var y=window.pageYOffset||0;var x=window.pageXOffset||0;" +
+                "window.scrollTo(x,y+1);window.scrollTo(x,y);}catch(e){}})()"
 
         val PAUSE_VIDEOS_SCRIPT: String =
             "(function(){try{var vs=document.querySelectorAll('video');" +

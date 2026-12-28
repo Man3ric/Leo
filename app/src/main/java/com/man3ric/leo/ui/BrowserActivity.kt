@@ -162,7 +162,11 @@ class BrowserActivity : ComponentActivity() {
         wireToolbar()
         wireBack()
 
-        openInitial()
+        // Defer the first load until the WebView is attached to the window:
+        // loading into a not-yet-attached WebView is a classic cause of a
+        // first frame that never presents (black page until a keypress).
+        // View.post queues the action until attachment when detached.
+        webContainer.post { openInitial() }
 
         // App-style boot: full-screen page, no toolbar, remote drives the
         // page. MENU floats the toolbar back over it.
@@ -517,6 +521,7 @@ class BrowserActivity : ComponentActivity() {
             host.noteNativePlayerClosed()
         }
         host.webView?.onResume()
+        host.pokeRendering()
     }
 
     override fun onPause() {

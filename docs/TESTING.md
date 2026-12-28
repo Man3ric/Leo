@@ -116,6 +116,14 @@ menu (sites, settings, history, bookmarks) is behind the toolbar's
   the row along as you step through it. **OK** opens the highlighted item.
   No mouse cursor needed. Pressing an arrow at the edge of what's
   focusable scrolls the page or row instead.
+- **Settings scrolls.** **Menu → Settings**: keep pressing DOWN and the
+  list follows the highlight all the way to the last toggle; UP scrolls
+  back. Nothing is off-screen any more, and the **Close** button is pinned
+  at the bottom so it is always within reach.
+- **Site-player controls stay while you use them.** If a film ends up in
+  the site's own player instead of Leo's, every D-pad press also pretends
+  to move a mouse. Walk slowly to the servers icon — the controls should
+  stay visible instead of fading mid-choice.
 - **BACK** goes back a page. With the toolbar showing, BACK tucks it away
   first; at the very start of the history it brings the toolbar up, and
   once more leaves Leo. Inside the Leo player or a page's fullscreen
@@ -133,6 +141,8 @@ Two settings exist for awkward sites (**Menu → Settings**):
   D-pad press shows the controls (seek, volume, time), they tuck away
   after a few seconds, and BACK returns to the page. No hunting for the
   site's fullscreen button. Turn it off to stay in the site's player.
+  If a stream refuses to play, the Leo player says so on screen instead
+  of showing a black picture.
 - **Reduce animations: on** (the default) — flattens CSS animation and
   transitions, which a small TV GPU otherwise spends its time compositing.
   Try it off if a site's loading spinner or carousel behaves oddly.
@@ -162,14 +172,15 @@ Scroll down if you want the rest — a photo of the whole report is even better,
 
 | # | Check | How | Should look like |
 |---|---|---|---|
-| 1 | **Diagnostics completes** | Portal → Diagnostics, wait a few seconds | The plain-English block appears at the top: *Web browser : OK (…)* |
-| 2 | **The report scrolls** | Press the **down arrow** on the remote | The text moves a third of a screen per press; the summary stays at the top |
-| 3 | **Cinejoy renders** | Portal → the big **Cinejoy** tile | The site's own catalog, not a white page |
-| 4 | **ENTER submits** | Browser → **OK** on the URL field → type → **ENTER** | The page loads. No need to move the focus to **Go** |
-| 5 | **Cinejoy is first and default** | Close Leo, open it again | It opens straight on Cinejoy; the portal's top tile is Cinejoy |
+| 1 | **Settings scrolls both ways** | **MENU → Settings**, then keep pressing **DOWN** | The list follows the highlight down to the last toggle (*Leo player for streams*); **UP** scrolls back. Every setting is reachable |
+| 2 | **The Leo player shows the picture** | Play a film and let Leo take over | Picture **and** sound, full screen. Any key shows seek/volume/time, they tuck away, BACK returns to the page |
+| 3 | **No black page on launch** | Close Leo completely, open it again; then try **Reload** | The page appears on its own — no D-pad press needed to wake it |
+| 4 | **Site-player controls stay put** | If the film plays in the *site's* player, walk slowly to the servers icon | The controls stay visible while you choose, instead of fading out half-way |
+| 5 | **Navigation is still good** | Home page rows; open a film, flip between Play and the vote buttons | LEFT/RIGHT stays in the row; UP/DOWN flips back and forth reversibly |
 
-Number 5 is the one to check twice: kill Leo from the app row (or force-stop it in
-Settings → Apps) and open it again. It must still land on Cinejoy.
+Checks 2 and 4 matter most. If the Leo player still shows sound with a black picture,
+photograph the screen — it now prints a message when a stream fails, and that wording
+tells me exactly what to fix next.
 
 ---
 

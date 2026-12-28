@@ -676,6 +676,33 @@ stream (direct URL, or the sniffed MSE playlist with its headers) to a
 native Media3 Leo player — fullscreen by construction, remote-first
 controls, no fullscreen button to hunt.
 
+**TV round five (2026-12-25).** User verdict on 0.3.0: navigation *much*
+better. Four defects remained. (1) **Settings unreachable below the fold** —
+`activity_settings.xml` was a plain LinearLayout with no ScrollView, so
+D-pad focus moved to invisible buttons (UP from the bottom appeared to
+scroll, DOWN appeared dead). It is now a ScrollView with the Close button
+pinned below it, plus an `OnGlobalFocusChangeListener` that calls
+`requestRectangleOnScreen` on the newly focused view so DOWN past the fold
+really scrolls. (2) **Leo player: sound, no picture** — the `SurfaceView`
+hole-punch never composited on the MediaTek TV, and `prepare()` ran before
+any surface existed. The player now uses a `TextureView` (ordinary view
+compositing), prepares only once a surface is bound, surfaces
+`onPlayerError` on screen instead of silent black, and restores play state
+across pause/resume. (3) **Black first paint persisted** —
+`View.invalidate()` cannot force a frame from a hardware-accelerated
+WebView, whose compositor paints only when the page paints (a keypress
+worked because our JS focus/scroll forced a paint). `pokeRendering()` now
+also dispatches a JS resize + 1px scroll wiggle, repeats at
++450ms/+900ms, and the initial load is deferred until the WebView is
+attached (`webContainer.post`). (4) **Site player controls faded
+mid-navigation** — `wakeControls()` dispatched `mousemove` on `document`,
+which propagates document→window and never reaches the player element
+actually listening. Events are now targeted via `elementFromPoint` at
+screen centre and at the bottom control-bar strip (`mousemove` +
+`pointermove` + `mouseover`), with a 700ms keep-awake interval that stays
+alive for 20s after the last real keypress — long enough to walk to the
+servers icon. Version 0.3.1 (code 8).
+
 ### M2 — Playback (gate: 1080p fullscreen playback for 30 min, hardware decode confirmed)
 - Fullscreen video host + `onShowCustomView` handling, keep-awake
 - EME permission grant, DRM probe surfaced in the UI

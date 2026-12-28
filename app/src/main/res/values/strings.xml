@@ -93,6 +93,7 @@
     <string name="settings_reduce_motion_off">Reduce animations: off</string>
     <string name="settings_native_player_on">Leo player for streams: on</string>
     <string name="settings_native_player_off">Leo player for streams: off</string>
+    <string name="player_error">"Couldn't play this stream"</string>
     <string name="player_hint">◀ ▶ seek · ▲ ▼ volume · OK pause · BACK exit</string>
     <string name="player_volume">Volume %1$d</string>
     <string name="player_glyph_play">▶</string>

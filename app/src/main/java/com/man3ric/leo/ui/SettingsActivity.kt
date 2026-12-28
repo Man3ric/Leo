@@ -1,6 +1,8 @@
 package com.man3ric.leo.ui
 
+import android.graphics.Rect
 import android.os.Bundle
+import android.view.ViewTreeObserver
 import android.widget.Button
 import androidx.activity.ComponentActivity
 import com.man3ric.leo.R
@@ -17,9 +19,26 @@ class SettingsActivity : ComponentActivity() {
 
     private lateinit var prefs: PrefStore
 
+    /**
+     * Keeps the focused row on screen: whenever the remote moves focus,
+     * ask the scroll container to bring the newly focused button into
+     * view. The framework often does this itself; doing it explicitly is
+     * what makes DOWN past the fold actually scroll on a TV.
+     */
+    private val focusScrollListener =
+        ViewTreeObserver.OnGlobalFocusChangeListener { _, newFocus ->
+            if (newFocus != null && newFocus.width > 0 && newFocus.height > 0) {
+                newFocus.requestRectangleOnScreen(
+                    Rect(0, 0, newFocus.width, newFocus.height),
+                    true,
+                )
+            }
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_settings)
+        window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener(focusScrollListener)
 
         prefs = leoPrefs()
         val app = leoApplication()
@@ -118,5 +137,17 @@ class SettingsActivity : ComponentActivity() {
         }
 
         render()
+    }
+
+    override fun onDestroy() {
+        try {
+            val observer = window.decorView.viewTreeObserver
+            if (observer.isAlive) {
+                observer.removeOnGlobalFocusChangeListener(focusScrollListener)
+            }
+        } catch (t: Throwable) {
+            // The window is going away either way.
+        }
+        super.onDestroy()
     }
 }

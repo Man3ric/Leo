@@ -1,183 +1,203 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  Settings on a remote: every control is a big focusable button inside one
+  vertical ScrollView, so D-pad focus can walk the whole page and the list
+  scrolls to follow it (SettingsActivity keeps the focused row on screen).
+  The Close button stays pinned below the list: always reachable, even
+  mid-scroll. (Before this, the page was a plain LinearLayout — anything
+  below the fold simply did not exist for the remote.)
+-->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/leo_bg"
-    android:orientation="vertical"
-    android:padding="@dimen/space_md">
+    android:orientation="vertical">
 
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="@string/settings_title"
-        android:textColor="@color/leo_text"
-        android:textSize="@dimen/text_title"
-        android:textStyle="bold" />
-
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="@dimen/space_lg"
-        android:text="@string/settings_profile"
-        android:textColor="@color/leo_text_dim"
-        android:textSize="@dimen/text_body" />
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="@dimen/space_sm"
-        android:orientation="horizontal">
-
-        <Button
-            android:id="@+id/button_profile_auto"
-            android:layout_width="0dp"
-            android:layout_height="@dimen/button_min_height"
-            android:layout_weight="1"
-            android:layout_marginEnd="@dimen/space_sm"
-            android:background="@drawable/bg_button"
-            android:focusable="true"
-            android:text="@string/settings_profile_auto_default"
-            android:textColor="@color/leo_text"
-            android:textSize="@dimen/text_mono" />
-
-        <Button
-            android:id="@+id/button_profile_conservative"
-            android:layout_width="0dp"
-            android:layout_height="@dimen/button_min_height"
-            android:layout_weight="1"
-            android:layout_marginEnd="@dimen/space_sm"
-            android:background="@drawable/bg_button"
-            android:focusable="true"
-            android:text="@string/settings_profile_conservative"
-            android:textColor="@color/leo_text"
-            android:textSize="@dimen/text_mono" />
-
-        <Button
-            android:id="@+id/button_profile_balanced"
-            android:layout_width="0dp"
-            android:layout_height="@dimen/button_min_height"
-            android:layout_weight="1"
-            android:layout_marginEnd="@dimen/space_sm"
-            android:background="@drawable/bg_button"
-            android:focusable="true"
-            android:text="@string/settings_profile_balanced"
-            android:textColor="@color/leo_text"
-            android:textSize="@dimen/text_mono" />
-
-        <Button
-            android:id="@+id/button_profile_turbo"
-            android:layout_width="0dp"
-            android:layout_height="@dimen/button_min_height"
-            android:layout_weight="1"
-            android:background="@drawable/bg_button"
-            android:focusable="true"
-            android:text="@string/settings_profile_turbo"
-            android:textColor="@color/leo_text"
-            android:textSize="@dimen/text_mono" />
-    </LinearLayout>
-
-    <Button
-        android:id="@+id/button_toggle_blocking"
-        android:layout_width="match_parent"
-        android:layout_height="@dimen/button_min_height"
-        android:layout_marginTop="@dimen/space_lg"
-        android:background="@drawable/bg_button"
-        android:focusable="true"
-        android:text="@string/settings_block_ads_on"
-        android:textColor="@color/leo_text"
-        android:textSize="@dimen/text_body" />
-
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="@dimen/space_lg"
-        android:text="@string/settings_layout"
-        android:textColor="@color/leo_text_dim"
-        android:textSize="@dimen/text_body" />
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="@dimen/space_sm"
-        android:orientation="horizontal">
-
-        <Button
-            android:id="@+id/button_layout_tv"
-            android:layout_width="0dp"
-            android:layout_height="@dimen/button_min_height"
-            android:layout_weight="1"
-            android:layout_marginEnd="@dimen/space_sm"
-            android:background="@drawable/bg_button"
-            android:focusable="true"
-            android:text="@string/settings_layout_tv"
-            android:textColor="@color/leo_text"
-            android:textSize="@dimen/text_mono" />
-
-        <Button
-            android:id="@+id/button_layout_desktop"
-            android:layout_width="0dp"
-            android:layout_height="@dimen/button_min_height"
-            android:layout_weight="1"
-            android:background="@drawable/bg_button"
-            android:focusable="true"
-            android:text="@string/settings_layout_desktop"
-            android:textColor="@color/leo_text"
-            android:textSize="@dimen/text_mono" />
-    </LinearLayout>
-
-    <Button
-        android:id="@+id/button_toggle_safe_browsing"
-        android:layout_width="match_parent"
-        android:layout_height="@dimen/button_min_height"
-        android:layout_marginTop="@dimen/space_lg"
-        android:background="@drawable/bg_button"
-        android:focusable="true"
-        android:text="@string/settings_safe_browsing_on"
-        android:textColor="@color/leo_text"
-        android:textSize="@dimen/text_body" />
-
-    <Button
-        android:id="@+id/button_toggle_dpad_nav"
-        android:layout_width="match_parent"
-        android:layout_height="@dimen/button_min_height"
-        android:layout_marginTop="@dimen/space_lg"
-        android:background="@drawable/bg_button"
-        android:focusable="true"
-        android:text="@string/settings_remote_nav_on"
-        android:textColor="@color/leo_text"
-        android:textSize="@dimen/text_body" />
-
-    <Button
-        android:id="@+id/button_toggle_reduce_motion"
-        android:layout_width="match_parent"
-        android:layout_height="@dimen/button_min_height"
-        android:layout_marginTop="@dimen/space_lg"
-        android:background="@drawable/bg_button"
-        android:focusable="true"
-        android:text="@string/settings_reduce_motion_on"
-        android:textColor="@color/leo_text"
-        android:textSize="@dimen/text_body" />
-
-    <Button
-        android:id="@+id/button_toggle_native_player"
-        android:layout_width="match_parent"
-        android:layout_height="@dimen/button_min_height"
-        android:layout_marginTop="@dimen/space_lg"
-        android:background="@drawable/bg_button"
-        android:focusable="true"
-        android:text="@string/settings_native_player_on"
-        android:textColor="@color/leo_text"
-        android:textSize="@dimen/text_body" />
-
-    <View
+    <ScrollView
+        android:id="@+id/settings_scroll"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1" />
+        android:layout_weight="1"
+        android:fillViewport="true">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="@dimen/space_md">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/settings_title"
+                android:textColor="@color/leo_text"
+                android:textSize="@dimen/text_title"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/space_lg"
+                android:text="@string/settings_profile"
+                android:textColor="@color/leo_text_dim"
+                android:textSize="@dimen/text_body" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/space_sm"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/button_profile_auto"
+                    android:layout_width="0dp"
+                    android:layout_height="@dimen/button_min_height"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="@dimen/space_sm"
+                    android:background="@drawable/bg_button"
+                    android:focusable="true"
+                    android:text="@string/settings_profile_auto_default"
+                    android:textColor="@color/leo_text"
+                    android:textSize="@dimen/text_mono" />
+
+                <Button
+                    android:id="@+id/button_profile_conservative"
+                    android:layout_width="0dp"
+                    android:layout_height="@dimen/button_min_height"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="@dimen/space_sm"
+                    android:background="@drawable/bg_button"
+                    android:focusable="true"
+                    android:text="@string/settings_profile_conservative"
+                    android:textColor="@color/leo_text"
+                    android:textSize="@dimen/text_mono" />
+
+                <Button
+                    android:id="@+id/button_profile_balanced"
+                    android:layout_width="0dp"
+                    android:layout_height="@dimen/button_min_height"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="@dimen/space_sm"
+                    android:background="@drawable/bg_button"
+                    android:focusable="true"
+                    android:text="@string/settings_profile_balanced"
+                    android:textColor="@color/leo_text"
+                    android:textSize="@dimen/text_mono" />
+
+                <Button
+                    android:id="@+id/button_profile_turbo"
+                    android:layout_width="0dp"
+                    android:layout_height="@dimen/button_min_height"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_button"
+                    android:focusable="true"
+                    android:text="@string/settings_profile_turbo"
+                    android:textColor="@color/leo_text"
+                    android:textSize="@dimen/text_mono" />
+            </LinearLayout>
+
+            <Button
+                android:id="@+id/button_toggle_blocking"
+                android:layout_width="match_parent"
+                android:layout_height="@dimen/button_min_height"
+                android:layout_marginTop="@dimen/space_lg"
+                android:background="@drawable/bg_button"
+                android:focusable="true"
+                android:text="@string/settings_block_ads_on"
+                android:textColor="@color/leo_text"
+                android:textSize="@dimen/text_body" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/space_lg"
+                android:text="@string/settings_layout"
+                android:textColor="@color/leo_text_dim"
+                android:textSize="@dimen/text_body" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/space_sm"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/button_layout_tv"
+                    android:layout_width="0dp"
+                    android:layout_height="@dimen/button_min_height"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="@dimen/space_sm"
+                    android:background="@drawable/bg_button"
+                    android:focusable="true"
+                    android:text="@string/settings_layout_tv"
+                    android:textColor="@color/leo_text"
+                    android:textSize="@dimen/text_mono" />
+
+                <Button
+                    android:id="@+id/button_layout_desktop"
+                    android:layout_width="0dp"
+                    android:layout_height="@dimen/button_min_height"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_button"
+                    android:focusable="true"
+                    android:text="@string/settings_layout_desktop"
+                    android:textColor="@color/leo_text"
+                    android:textSize="@dimen/text_mono" />
+            </LinearLayout>
+
+            <Button
+                android:id="@+id/button_toggle_safe_browsing"
+                android:layout_width="match_parent"
+                android:layout_height="@dimen/button_min_height"
+                android:layout_marginTop="@dimen/space_lg"
+                android:background="@drawable/bg_button"
+                android:focusable="true"
+                android:text="@string/settings_safe_browsing_on"
+                android:textColor="@color/leo_text"
+                android:textSize="@dimen/text_body" />
+
+            <Button
+                android:id="@+id/button_toggle_dpad_nav"
+                android:layout_width="match_parent"
+                android:layout_height="@dimen/button_min_height"
+                android:layout_marginTop="@dimen/space_lg"
+                android:background="@drawable/bg_button"
+                android:focusable="true"
+                android:text="@string/settings_remote_nav_on"
+                android:textColor="@color/leo_text"
+                android:textSize="@dimen/text_body" />
+
+            <Button
+                android:id="@+id/button_toggle_reduce_motion"
+                android:layout_width="match_parent"
+                android:layout_height="@dimen/button_min_height"
+                android:layout_marginTop="@dimen/space_lg"
+                android:background="@drawable/bg_button"
+                android:focusable="true"
+                android:text="@string/settings_reduce_motion_on"
+                android:textColor="@color/leo_text"
+                android:textSize="@dimen/text_body" />
+
+            <Button
+                android:id="@+id/button_toggle_native_player"
+                android:layout_width="match_parent"
+                android:layout_height="@dimen/button_min_height"
+                android:layout_marginTop="@dimen/space_lg"
+                android:background="@drawable/bg_button"
+                android:focusable="true"
+                android:text="@string/settings_native_player_on"
+                android:textColor="@color/leo_text"
+                android:textSize="@dimen/text_body" />
+        </LinearLayout>
+    </ScrollView>
 
     <Button
         android:id="@+id/button_settings_close"
         android:layout_width="match_parent"
         android:layout_height="@dimen/button_min_height"
+        android:layout_marginStart="@dimen/space_md"
+        android:layout_marginEnd="@dimen/space_md"
+        android:layout_marginBottom="@dimen/space_md"
         android:background="@drawable/bg_button"
         android:focusable="true"
         android:text="@string/diagnostics_close"
