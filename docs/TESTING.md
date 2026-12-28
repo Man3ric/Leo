@@ -146,6 +146,14 @@ Two settings exist for awkward sites (**Menu → Settings**):
   track — or the stream errors — it now hands you straight back to the
   site's player and won't grab that film again, so there's no tug-of-war
   between the two players.
+- **Leo player: retry** (in the toolbar, MENU) — if a film fell back to the site's
+  player, this forgets the failure: the next time anything plays, Leo's player takes
+  over again. No app restart needed.
+- **Skip server** (in the toolbar, MENU) — if a server's streams keep glitching
+  (Cinejoy's **Light** is the known one), press this while the film is on that
+  server: Leo blocks its stream host, so when you play the film again the site
+  moves to its next server (**Nebula**, **Solara**…). Settings → **Skipped servers**
+  shows how many are blocked; select it to allow them all again.
 - **Stretch video to fill screen: off** (the default) — the Leo player
   matches the site's picture shape by default, black bars and all. Turn
   this on if you would rather have the picture stretch/crop to fill the

@@ -41,6 +41,29 @@ class PrefStore(context: Context) {
         get() = prefs.getBoolean(KEY_STRETCH_VIDEO, false)
         set(value) = prefs.edit().putBoolean(KEY_STRETCH_VIDEO, value).apply()
 
+    /**
+     * Stream hosts the user skipped ("Skip server" in the toolbar):
+     * Leo refuses their playlists and segments so the site falls
+     * through to its next server. Persisted — a bad server should
+     * stay skipped between sessions. Cleared in Settings.
+     */
+    var blockedStreamHosts: Set<String>
+        get() = prefs.getStringSet(KEY_BLOCKED_STREAM_HOSTS, emptySet())
+            ?.toSet() ?: emptySet()
+        set(value) {
+            prefs.edit().putStringSet(KEY_BLOCKED_STREAM_HOSTS, HashSet(value)).apply()
+        }
+
+    /** Blocks [host] as a stream server. True if it was newly added. */
+    fun blockStreamHost(host: String): Boolean {
+        val clean = host.trim().lowercase()
+        if (clean.isEmpty()) return false
+        val current = blockedStreamHosts
+        if (clean in current) return false
+        blockedStreamHosts = current + clean
+        return true
+    }
+
     /** Keep cookies and local storage between sessions. */
     var persistSiteData: Boolean
         get() = prefs.getBoolean(KEY_PERSIST_SITE_DATA, true)
@@ -143,6 +166,7 @@ class PrefStore(context: Context) {
         const val KEY_BLOCK_ADS = "block_ads"
         const val KEY_NATIVE_PLAYER = "native_player"
         const val KEY_STRETCH_VIDEO = "stretch_video"
+        const val KEY_BLOCKED_STREAM_HOSTS = "blocked_stream_hosts"
         const val KEY_PERSIST_SITE_DATA = "persist_site_data"
         const val KEY_DESKTOP_LAYOUT = "desktop_layout"
         const val KEY_SAFE_BROWSING = "safe_browsing"

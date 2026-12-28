@@ -266,6 +266,36 @@ class BrowserActivity : ComponentActivity() {
             startActivity(Intent(this, BookmarksActivity::class.java))
         }
         findViewById<Button>(R.id.button_downloads).setOnClickListener { showDownloads() }
+        findViewById<Button>(R.id.button_player_retry).setOnClickListener {
+            if (!host.nativePlayerEnabled) {
+                Toast.makeText(this, R.string.browser_player_off, Toast.LENGTH_LONG).show()
+            } else {
+                host.retryNativePlayer()
+                Toast.makeText(
+                    this, R.string.browser_player_retry_done, Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+        findViewById<Button>(R.id.button_skip_server).setOnClickListener {
+            when (val skipped = host.skipCurrentServer()) {
+                null -> Toast.makeText(
+                    this, R.string.browser_skip_server_unknown, Toast.LENGTH_LONG,
+                ).show()
+
+                else -> {
+                    val (hostName, newly) = skipped
+                    Toast.makeText(
+                        this,
+                        getString(
+                            if (newly) R.string.browser_skip_server_done
+                            else R.string.browser_skip_server_already,
+                            hostName,
+                        ),
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+            }
+        }
         saveButton.setOnClickListener { toggleBookmark() }
 
         urlField.setOnEditorActionListener { _, actionId, _ ->

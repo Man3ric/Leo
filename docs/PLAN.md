@@ -841,6 +841,22 @@ back (resume-at-position unchanged). Player errors enter at rung 2.
 Clean playback (READY + 20s) resets the ladder; user pause/seek/OK
 cancel the rung-1 auto-play. Version 0.3.9 (code 16).
 
+**TV round fourteen (2026-12-25) — re-arm button + skip-server.**
+The user found the real culprit behind the minutes-in audio deaths:
+Cinejoy's default server (Light) has broken streams in every browser;
+Solara plays cleanly. Two toolbar additions (browser only; no page JS
+touched, so navigation is unaffected): (1) "Leo player: retry" clears
+the failure latch/suppress/stall state in `BrowserHost` on demand —
+previously only an app restart re-armed the takeover. (2) "Skip
+server" blocks the last stream's host (tracked by the sniffer and at
+handoff) in a new persisted `blockedStreamHosts` pref;
+`shouldInterceptRequest` refuses that host's media requests so the
+site falls through to its next server (Nebula, then Solara) —
+sidestepping the drag-to-reorder server list a remote cannot operate.
+Settings gains a "Skipped servers" row to clear the blocks. Version
+0.3.10 (code 17). (0.3.9 itself was not yet TV-tested; the user tests
+0.3.9+0.3.10 together.)
+
 ### M2 — Playback (gate: 1080p fullscreen playback for 30 min, hardware decode confirmed)
 - Fullscreen video host + `onShowCustomView` handling, keep-awake
 - EME permission grant, DRM probe surfaced in the UI

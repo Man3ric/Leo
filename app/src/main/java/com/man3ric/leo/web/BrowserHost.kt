@@ -149,6 +149,13 @@ class BrowserHost(
     private var stallAudioSeen: Boolean = false
     private var lastAudioNudgeAt: Long = 0L
 
+    /**
+     * Host that served the most recent (sniffed or handed-over) stream.
+     * Written on the background thread by the sniffer and on the main
+     * thread at handoff; read by "Skip server".
+     */
+    @Volatile private var lastStreamHost: String = ""
+
     /** Page the current sniffed playlist belongs to (SPA-safe reset). */
     @Volatile private var sniffPageUrl: String? = null
 
@@ -577,6 +584,13 @@ class BrowserHost(
             request: WebResourceRequest,
         ): WebResourceResponse? {
             notePlaylistRequest(request)
+            if (isSkippedStreamRequest(request)) {
+                return WebResourceResponse(
+                    "text/plain",
+                    "utf-8",
+                    ByteArrayInputStream(ByteArray(0)),
+                )
+            }
             if (!plan.blockAds) return null
             if (request.isForMainFrame) return null
             val url = request.url?.toString() ?: return null
@@ -986,6 +1000,13 @@ class BrowserHost(
 
         lastHandoffUrl = chosenUrl
         lastHandoffAt = now
+        try {
+            Uri.parse(chosenUrl).host?.lowercase()?.takeIf { it.isNotBlank() }?.let {
+                lastStreamHost = it
+            }
+        } catch (t: Throwable) {
+            // Host tracking is best-effort.
+        }
         if (!headers.containsKey("User-Agent")) headers["User-Agent"] = plan.userAgent
         pauseWebVideos()
         onOpenNativePlayer?.invoke(chosenUrl, (positionSec * 1000).toLong(), headers)
@@ -1128,6 +1149,13 @@ class BrowserHost(
             val url = request.url?.toString() ?: return
             val path = url.substringBefore('?').substringBefore('#').lowercase()
             if (!path.endsWith(".m3u8") && !path.endsWith(".mpd")) return
+            try {
+                request.url.host?.lowercase()?.takeIf { it.isNotBlank() }?.let {
+                    lastStreamHost = it
+                }
+            } catch (t: Throwable) {
+                // Host tracking is best-effort.
+            }
             // First playlist per page wins (see onVideoProbe): later ones are
             // usually video-only renditions. A page change (including SPA
             // navigation, which never fires onPageStarted) resets the slate.
@@ -1146,6 +1174,74 @@ class BrowserHost(
         } catch (t: Throwable) {
             // Sniffing is best-effort; it must never kill a page load.
         }
+    }
+
+    /**
+     * True when this request is media (playlist, segment or file) from
+     * a host the user skipped via "Skip server". Runs on Chromium's
+     * background thread: prefs reads only, never the WebView.
+     */
+    private fun isSkippedStreamRequest(request: WebResourceRequest): Boolean {
+        return try {
+            val blocked = prefs.blockedStreamHosts
+            if (blocked.isEmpty()) return false
+            val host = request.url?.host?.lowercase().orEmpty()
+            if (host.isEmpty()) return false
+            if (blocked.none { host == it || host.endsWith(".$it") }) return false
+            val path = request.url.toString()
+                .substringBefore('?').substringBefore('#').lowercase()
+            MEDIA_EXTENSIONS.any { path.endsWith(it) } ||
+                path.endsWith(".ts") || path.endsWith(".m4s") || path.endsWith(".aac")
+        } catch (t: Throwable) {
+            false
+        }
+    }
+
+    /**
+     * Toolbar "Skip server": blocks the host serving the current stream
+     * so the site falls through to its next server on the next play,
+     * and clears the failure latch (it is keyed to the page too).
+     *
+     * @return the host and whether it was newly blocked, or null when
+     *   no stream host is known yet (nothing has played).
+     */
+    fun skipCurrentServer(): Pair<String, Boolean>? {
+        val host = lastStreamHost.takeIf { it.isNotBlank() } ?: return null
+        val newly = prefs.blockStreamHost(host)
+        clearFailureLatch()
+        try {
+            prefs.recordFailure(
+                if (newly) "stream server skipped: $host"
+                else "stream server already skipped: $host",
+            )
+        } catch (t: Throwable) {
+            // Diagnostics are best-effort.
+        }
+        return host to newly
+    }
+
+    /** Toolbar "Leo player: retry": forgets the failure latch on demand. */
+    fun retryNativePlayer() {
+        clearFailureLatch()
+        try {
+            prefs.recordFailure("Leo player re-armed by user (toolbar)")
+        } catch (t: Throwable) {
+            // Diagnostics are best-effort.
+        }
+    }
+
+    /** Forgets everything that keeps the handoff away from the current film. */
+    private fun clearFailureLatch() {
+        failedStreamKey = null
+        failedPageUrl = null
+        suppressHandoffUntil = 0L
+        lastHandoffAt = 0L
+        stallLastAudioBytes = -1L
+        stallLastVideoBytes = -1L
+        stallAudioLastChangeAt = 0L
+        stallVideoLastChangeAt = 0L
+        stallAudioSeen = false
+        lastAudioNudgeAt = 0L
     }
 
     private fun isDirectMediaUrl(url: String): Boolean {

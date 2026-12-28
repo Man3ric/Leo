@@ -205,6 +205,30 @@
                     android:text="@string/browser_downloads"
                     android:textColor="@color/leo_text"
                     android:textSize="@dimen/text_mono" />
+
+                <Button
+                    android:id="@+id/button_player_retry"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp"
+                    android:layout_marginEnd="@dimen/space_xs"
+                    android:background="@drawable/bg_button"
+                    android:focusable="true"
+                    android:minWidth="96dp"
+                    android:text="@string/browser_player_retry"
+                    android:textColor="@color/leo_text"
+                    android:textSize="@dimen/text_mono" />
+
+                <Button
+                    android:id="@+id/button_skip_server"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp"
+                    android:layout_marginEnd="@dimen/space_xs"
+                    android:background="@drawable/bg_button"
+                    android:focusable="true"
+                    android:minWidth="96dp"
+                    android:text="@string/browser_skip_server"
+                    android:textColor="@color/leo_text"
+                    android:textSize="@dimen/text_mono" />
             </LinearLayout>
         </HorizontalScrollView>
     </LinearLayout>

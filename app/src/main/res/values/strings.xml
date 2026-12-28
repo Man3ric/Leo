@@ -43,6 +43,13 @@
     <string name="browser_download_started">Download started. It lands in the TV\'s Downloads folder.</string>
     <string name="browser_download_failed">That download could not be started.</string>
     <string name="browser_downloads_hint">Downloads go to the TV\'s Downloads folder.</string>
+    <string name="browser_player_retry">Leo player: retry</string>
+    <string name="browser_skip_server">Skip server</string>
+    <string name="browser_player_retry_done">Leo player will take over when the film plays</string>
+    <string name="browser_player_off">"Turn on 'Leo player for streams' in Settings first"</string>
+    <string name="browser_skip_server_done">"Skipped %1$s — replay the film to use the next server"</string>
+    <string name="browser_skip_server_already">"That server (%1$s) is already skipped"</string>
+    <string name="browser_skip_server_unknown">Play a film first, then skip its server</string>
     <string name="browser_load_error">Could not load that page</string>
     <string name="browser_chrome_hint">Press MENU on the remote to show the toolbar</string>
     <string name="browser_no_webview">This device has no web browser engine. Leo needs one to work.</string>
@@ -95,6 +102,8 @@
     <string name="settings_native_player_off">Leo player for streams: off</string>
     <string name="settings_stretch_on">Stretch video to fill screen: on</string>
     <string name="settings_stretch_off">Stretch video to fill screen: off</string>
+    <string name="settings_skipped_servers">"Skipped servers: %1$d — tap to allow them again"</string>
+    <string name="settings_skipped_servers_none">Skipped servers: none</string>
     <string name="player_error">"Couldn't play this stream"</string>
     <string name="player_recovering">Recovering the stream…</string>
     <string name="player_no_audio">No sound in this stream</string>

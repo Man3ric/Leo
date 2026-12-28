@@ -55,6 +55,7 @@ class SettingsActivity : ComponentActivity() {
         val reduceMotionButton = findViewById<Button>(R.id.button_toggle_reduce_motion)
         val nativePlayerButton = findViewById<Button>(R.id.button_toggle_native_player)
         val stretchVideoButton = findViewById<Button>(R.id.button_toggle_stretch_video)
+        val skippedServersButton = findViewById<Button>(R.id.button_skipped_servers)
 
         findViewById<Button>(R.id.button_settings_close).setOnClickListener { finish() }
 
@@ -93,6 +94,12 @@ class SettingsActivity : ComponentActivity() {
             stretchVideoButton.text = getString(
                 if (prefs.stretchVideo) R.string.settings_stretch_on
                 else R.string.settings_stretch_off,
+            )
+            val skippedCount = prefs.blockedStreamHosts.size
+            skippedServersButton.text = getString(
+                if (skippedCount > 0) R.string.settings_skipped_servers
+                else R.string.settings_skipped_servers_none,
+                skippedCount,
             )
         }
 
@@ -142,6 +149,12 @@ class SettingsActivity : ComponentActivity() {
         }
         stretchVideoButton.setOnClickListener {
             prefs.stretchVideo = !prefs.stretchVideo
+            render()
+        }
+        skippedServersButton.setOnClickListener {
+            if (prefs.blockedStreamHosts.isNotEmpty()) {
+                prefs.blockedStreamHosts = emptySet()
+            }
             render()
         }
 

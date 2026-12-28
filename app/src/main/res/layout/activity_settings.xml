@@ -199,6 +199,15 @@
                 android:text="@string/settings_stretch_off"
                 android:textColor="@color/leo_text"
                 android:textSize="@dimen/text_body" />
+                android:id="@+id/button_skipped_servers"
+                android:layout_width="match_parent"
+                android:layout_height="@dimen/button_min_height"
+                android:layout_marginTop="@dimen/space_lg"
+                android:background="@drawable/bg_button"
+                android:focusable="true"
+                android:text="@string/settings_skipped_servers_none"
+                android:textColor="@color/leo_text"
+                android:textSize="@dimen/text_body" />
         </LinearLayout>
     </ScrollView>
 
