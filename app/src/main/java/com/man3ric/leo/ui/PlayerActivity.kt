@@ -2,12 +2,10 @@ package com.man3ric.leo.ui
 
 import android.content.Context
 import android.media.AudioManager
-import android.graphics.SurfaceTexture
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
-import android.view.Surface
 import android.view.TextureView
 import android.view.View
 import android.view.WindowInsets
@@ -29,6 +27,7 @@ import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import com.man3ric.leo.R
 import com.man3ric.leo.core.PlayerTime
+import com.man3ric.leo.core.leoPrefs
 
 /**
  * The Leo player: Leo's own fullscreen player, handed a stream the page
@@ -44,11 +43,7 @@ import com.man3ric.leo.core.PlayerTime
 class PlayerActivity : ComponentActivity() {
 
     private var player: ExoPlayer? = null
-    private var videoSurface: Surface? = null
     private var ended = false
-
-    /** True once prepare() has been issued; it happens only with a surface. */
-    private var prepared = false
 
     /** Whether playback was running when the activity was last paused. */
     private var wasPlaying = false
@@ -58,6 +53,7 @@ class PlayerActivity : ComponentActivity() {
     private lateinit var seekBar: SeekBar
     private lateinit var currentLabel: TextView
     private lateinit var durationLabel: TextView
+    private lateinit var surfaceView: TextureView
 
     private val handler = Handler(Looper.getMainLooper())
 
@@ -83,35 +79,7 @@ class PlayerActivity : ComponentActivity() {
         currentLabel = findViewById(R.id.player_current)
         durationLabel = findViewById(R.id.player_duration)
 
-        findViewById<TextureView>(R.id.player_surface).surfaceTextureListener =
-            object : TextureView.SurfaceTextureListener {
-                override fun onSurfaceTextureAvailable(
-                    surfaceTexture: SurfaceTexture,
-                    width: Int,
-                    height: Int,
-                ) {
-                    videoSurface = Surface(surfaceTexture)
-                    startPlaybackIfReady()
-                }
-
-                override fun onSurfaceTextureSizeChanged(
-                    surfaceTexture: SurfaceTexture,
-                    width: Int,
-                    height: Int,
-                ) = Unit
-
-                override fun onSurfaceTextureDestroyed(surfaceTexture: SurfaceTexture): Boolean {
-                    videoSurface = null
-                    try {
-                        player?.clearVideoSurface()
-                    } catch (t: Throwable) {
-                        // The surface is gone either way.
-                    }
-                    return true
-                }
-
-                override fun onSurfaceTextureUpdated(surfaceTexture: SurfaceTexture) = Unit
-            }
+        surfaceView = findViewById<TextureView>(R.id.player_surface)
 
         buildPlayer()
         pokeControls()
@@ -149,6 +117,7 @@ class PlayerActivity : ComponentActivity() {
                         Player.STATE_READY -> {
                             ended = false
                             pokeControls()
+                            auditAudioTrack()
                         }
 
                         Player.STATE_ENDED -> {
@@ -170,10 +139,15 @@ class PlayerActivity : ComponentActivity() {
         val startMs = intent.getLongExtra(EXTRA_POSITION_MS, 0L)
         if (startMs > 0) exo.seekTo(startMs)
         player = exo
-        // prepare() waits until the TextureView has a surface (see
-        // startPlaybackIfReady): a player that starts decoding into no
-        // surface at all can stay audio-only with a black picture.
-        startPlaybackIfReady()
+        // The documented flow: hand ExoPlayer the TextureView and let it
+        // manage the surface lifecycle itself, preparing immediately.
+        // (Hand-rolling the Surface + deferred prepare() fixed the picture
+        // on this TV but silenced the audio renderer; ExoPlayer owns this
+        // dance better than we do, and prepare-early is the timing whose
+        // audio already worked in 0.3.0.)
+        exo.setVideoTextureView(surfaceView)
+        exo.prepare()
+        exo.playWhenReady = true
     }
 
     /** HLS/DASH/progressive, picked by the stream's own extension. */
@@ -190,19 +164,25 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
-    /** Binds the video surface and starts playback, once both exist. */
-    private fun startPlaybackIfReady() {
+    /**
+     * If playback starts with no audio track selected, say so in
+     * Diagnostics ("Last failure") instead of failing silently. Picture
+     * with no sound is exactly the symptom this catches.
+     */
+    private fun auditAudioTrack() {
         val exo = player ?: return
-        val surface = videoSurface ?: return
         try {
-            if (surface.isValid) exo.setVideoSurface(surface)
+            val groups = exo.currentTracks.groups
+            val audioSelected = groups.any { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }
+            if (!audioSelected) {
+                val audioPresent = groups.any { it.type == C.TRACK_TYPE_AUDIO }
+                leoPrefs().recordFailure(
+                    "Leo player: playback with no audio track selected " +
+                        "(audio track present: $audioPresent, track groups: ${groups.size})",
+                )
+            }
         } catch (t: Throwable) {
-            // A dead surface is recreated by the listener above.
-        }
-        if (!prepared) {
-            prepared = true
-            exo.prepare()
-            exo.playWhenReady = true
+            // Diagnostics are best-effort.
         }
     }
 

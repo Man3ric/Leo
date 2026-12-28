@@ -703,6 +703,20 @@ screen centre and at the bottom control-bar strip (`mousemove` +
 alive for 20s after the last real keypress — long enough to walk to the
 servers icon. Version 0.3.1 (code 8).
 
+**TV round six (2026-12-25).** 0.3.1 regression: the Leo player showed the
+picture but played no sound — the mirror image of 0.3.0 (sound, black
+picture). The only playback-path change in 0.3.1 was hand-rolling the
+surface lifecycle: a manual `Surface` from the `TextureView`, with
+`prepare()` deferred until after `setVideoSurface`. On this TV that left
+the audio renderer silent while video decoded (no `onPlayerError`;
+playback reached READY, so the pipeline was misconfigured by timing, not
+failing on the stream). The player now uses the canonical Media3 flow —
+`setVideoTextureView(...)` with ExoPlayer managing the surface and an
+immediate `prepare()` — which is also the prepare-early timing whose audio
+worked in 0.3.0. A STATE_READY audit records "no audio track selected" in
+Diagnostics if that ever recurs, so the next report carries the track list
+instead of a guess. Version 0.3.2 (code 9).
+
 ### M2 — Playback (gate: 1080p fullscreen playback for 30 min, hardware decode confirmed)
 - Fullscreen video host + `onShowCustomView` handling, keep-awake
 - EME permission grant, DRM probe surfaced in the UI

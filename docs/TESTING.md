@@ -173,14 +173,15 @@ Scroll down if you want the rest — a photo of the whole report is even better,
 | # | Check | How | Should look like |
 |---|---|---|---|
 | 1 | **Settings scrolls both ways** | **MENU → Settings**, then keep pressing **DOWN** | The list follows the highlight down to the last toggle (*Leo player for streams*); **UP** scrolls back. Every setting is reachable |
-| 2 | **The Leo player shows the picture** | Play a film and let Leo take over | Picture **and** sound, full screen. Any key shows seek/volume/time, they tuck away, BACK returns to the page |
+| 2 | **The Leo player shows the picture** | Play a film and let Leo take over | Picture **and** sound, full screen. (Picture-without-sound again? Photograph the top of Diagnostics — it records the player's track choice.) Any key shows seek/volume/time, they tuck away, BACK returns to the page |
 | 3 | **No black page on launch** | Close Leo completely, open it again; then try **Reload** | The page appears on its own — no D-pad press needed to wake it |
 | 4 | **Site-player controls stay put** | If the film plays in the *site's* player, walk slowly to the servers icon | The controls stay visible while you choose, instead of fading out half-way |
 | 5 | **Navigation is still good** | Home page rows; open a film, flip between Play and the vote buttons | LEFT/RIGHT stays in the row; UP/DOWN flips back and forth reversibly |
 
-Checks 2 and 4 matter most. If the Leo player still shows sound with a black picture,
-photograph the screen — it now prints a message when a stream fails, and that wording
-tells me exactly what to fix next.
+Checks 2 and 4 matter most. If the Leo player still misbehaves — picture without
+sound, or sound without picture — photograph the player screen (it prints a message
+when a stream fails) and the top of Diagnostics, which now records which tracks the
+player selected. That line tells me exactly what to fix next.
 
 ---
 
