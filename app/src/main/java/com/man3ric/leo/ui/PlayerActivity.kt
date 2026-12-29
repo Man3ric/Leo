@@ -331,8 +331,10 @@ class PlayerActivity : ComponentActivity() {
     private fun buildMediaItem(url: String): MediaItem {
         val builder = MediaItem.Builder().setUri(url)
         if (subtitleUrlHint.isNotBlank()) {
+            // Media3 1.5.1 has no TEXT_SRT constant; the SRT decoder
+            // registers under this literal mime type.
             val mime = if (subtitleUrlHint.substringBefore('?').lowercase().endsWith(".srt")) {
-                MimeTypes.TEXT_SRT
+                "application/x-subrip"
             } else {
                 MimeTypes.TEXT_VTT
             }
@@ -490,8 +492,10 @@ class PlayerActivity : ComponentActivity() {
                     params.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                     if (group != null && group.length > 0) {
                         params.setOverrideForType(
-                            group.mediaTrackGroup,
-                            subsMode.coerceAtMost(group.length - 1),
+                            TrackSelectionOverride(
+                                group.mediaTrackGroup,
+                                subsMode.coerceAtMost(group.length - 1),
+                            ),
                         )
                     }
                 }
@@ -500,7 +504,9 @@ class PlayerActivity : ComponentActivity() {
                     params.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                     if (group != null && group.length > 0) {
                         preferredSubtitleIndex(group)?.let { index ->
-                            params.setOverrideForType(group.mediaTrackGroup, index)
+                            params.setOverrideForType(
+                                TrackSelectionOverride(group.mediaTrackGroup, index),
+                            )
                         }
                     }
                 }

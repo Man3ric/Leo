@@ -725,6 +725,11 @@ class BrowserHost(
                         target,
                         0L,
                         mapOf("User-Agent" to plan.userAgent),
+                        "",
+                        "",
+                        "",
+                        "",
+                        false,
                     )
                     return true
                 }
