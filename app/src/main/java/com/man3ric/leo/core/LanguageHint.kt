@@ -51,7 +51,32 @@ object LanguageHint {
         val noQuery = url.substringBefore('?').substringBefore('#')
         val afterScheme = noQuery.substringAfter("://", noQuery)
         val path = afterScheme.substringAfter('/', "")
-        val parts = path.lowercase()
+        return tokenIn(path)
+    }
+
+    /**
+     * The audio language baked into a PAGE address, as an ISO code, or
+     * "" when the page names none. Cinejoy encodes the language variant
+     * in its `dp` slug (`?dp=inception-hindi-scvPmbJTca1` is the Hindi
+     * entry; the plain slug is the original), which matches the SITE's
+     * chosen audio more reliably than any rendition URL. Only dedicated
+     * language-ish params are read, so ordinary title slugs that merely
+     * contain a language name elsewhere in a URL are not misread.
+     */
+    fun pageAudioHint(url: String): String {
+        val query = url.substringAfter('?', "").substringBefore('#')
+        for (pair in query.split('&')) {
+            val key = pair.substringBefore('=').lowercase()
+            if (key != "dp" && key != "lang" && key != "language" && key != "audio") continue
+            val value = pair.substringAfter('=', "")
+            tokenIn(value)?.let { return it }
+        }
+        return ""
+    }
+
+    /** Language token in free text: full names win over 2-letter codes. */
+    private fun tokenIn(text: String): String? {
+        val parts = text.lowercase()
             .split(Regex("[^a-z]+"))
             .filter { it.length >= 2 }
         for (part in parts) {

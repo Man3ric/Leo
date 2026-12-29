@@ -913,6 +913,35 @@ auto-advances 3s after ENDED via RESULT_NEXT_EPISODE and the browser
 navigates there (re-handoff plays it); movies have no such link and
 simply end, and a series' last episode ends the chain.
 Version 0.3.13 (code 20).
+
+**TV round eighteen (2026-12-25) — drag v3, subtitle catalog, URL-derived
+auto-next.** User TV verdict on 0.3.13: drag still unrecognised (grip-icon
+handle highlights, OK does nothing); no subtitles in the Leo player (the site
+offers per-language lists of ~8 community-rated tracks, loaded on demand —
+nothing had been fetched by takeover time); no up-next (the site's button
+appears at ~98% of ITS player, which Leo pauses at handoff, so the probe
+never saw it). Fixes: (1) Drag structural tier rebuilt — visible-text width
+(sr-only labels no longer poison the check), tabindex=-1 clutter ignored,
+wide-short row shape (≥1.8× aspect) instead of sole-focusable strictness,
+descendant search when focus lands on the row; an OK-miss now shows a
+diagnostic pill naming the element. (2) The probe harvests the player's
+declared subtitle tracks (<track> elements + textTracks: src/language/label/
+mode) every poll; the sniffer also widens to common subtitle extensions and
+subtitle/caption paths. ALL candidates ride to the Leo player as subtitle
+configurations; the pick prefers the site's SHOWING track, then device
+language, then audio hint; in-band-only streams still mirror by hint/device
+language at READY (and on tracks-changed). Diagnostics logs the TEXT group
+and candidate count. (3) Auto-next derived from the page URL instead:
+Cinejoy episode pages carry `se`/`ep` params (movies have neither, so films
+can never autoplay); `core/NextEpisode` computes same-season-next then
+next-season-first candidates (plus generic season/episode, s/e and
+sxxexx path forms). The Leo player shows "Up next" at ~97% (credits ticker)
+and advances at ENDED; the browser loads the first candidate and VERIFIES it
+by watching the poll for real playback (20s trial), falling through to the
+next candidate — season opener after a finale — and stopping with a toast
+when none play. Audio-language hint additionally falls back to the page's
+`dp` slug (`?dp=inception-hindi-…`), which encodes Cinejoy's language
+variant. Version 0.3.14 (code 21).
  (0.3.9 itself was not yet TV-tested; the user tests
 0.3.9+0.3.10 together.)
 

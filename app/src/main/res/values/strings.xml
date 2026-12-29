@@ -110,6 +110,7 @@
     <string name="player_recovering">Recovering the stream…</string>
     <string name="player_no_audio">No sound in this stream</string>
     <string name="player_up_next">Up next episode…</string>
+    <string name="player_no_more_episodes">No more episodes</string>
     <string name="player_subs_off">Subtitles off</string>
     <string name="player_subs_on">"Subtitles: %1$s"</string>
     <string name="player_subs_none">No subtitles in this stream</string>

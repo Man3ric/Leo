@@ -27,6 +27,7 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.man3ric.leo.core.Blocklist
 import com.man3ric.leo.core.LanguageHint
+import com.man3ric.leo.core.NextEpisode
 import com.man3ric.leo.core.DeviceProfile
 import com.man3ric.leo.core.PrefStore
 import com.man3ric.leo.core.SiteEntry
@@ -114,9 +115,10 @@ class BrowserHost(
         positionMs: Long,
         headers: Map<String, String>,
         audioLanguage: String,
-        subtitleUrl: String,
-        subtitleLanguage: String,
-        subtitleLabel: String,
+        subtitleUrls: List<String>,
+        subtitleLanguages: List<String>,
+        subtitleLabels: List<String>,
+        preferredSubtitle: Int,
         hasNext: Boolean,
     ) -> Unit)? = null
 
@@ -174,6 +176,26 @@ class BrowserHost(
 
     /** "Next Episode" link from the latest probe, if the page offers one. */
     private var lastNextEpisodeUrl: String = ""
+
+    /** Page the "Next Episode" link was captured on (SPA-safe). */
+    private var nextEpisodePageUrl: String = ""
+
+    /** Subtitle tracks the page's player declares (latest probe). */
+    @Volatile private var domSubtitleTracks: List<DomSubtitleTrack> = emptyList()
+
+    /**
+     * Auto-next trial state: [trialCandidates] are being verified by
+     * loading them in turn; [trialIndex] >= 0 while a trial runs. The
+     * poll declares success when the candidate page actually plays,
+     * and moves on (or gives up) at the trial deadline.
+     */
+    private var trialCandidates: List<String> = emptyList()
+    private var trialIndex: Int = -1
+    private var trialStartedAt: Long = 0L
+    private var trialDeadlineAt: Long = 0L
+
+    /** Called when every next-episode candidate proved a dud. */
+    var onNextEpisodeFailed: (() -> Unit)? = null
 
     /** Page the current sniffed playlist belongs to (SPA-safe reset). */
     @Volatile private var sniffPageUrl: String? = null
@@ -627,6 +649,12 @@ class BrowserHost(
         }
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+            // A manual navigation cancels an auto-next trial; our own
+            // candidate load (url == current candidate) keeps it alive.
+            if (trialIndex >= 0 && url != trialCandidates.getOrNull(trialIndex)) {
+                trialIndex = -1
+                trialCandidates = emptyList()
+            }
             if (url.startsWith("http")) lastUrl = url
             sniffedPlaylistUrl = ""
             sniffedPlaylistHeaders = emptyMap()
@@ -636,6 +664,8 @@ class BrowserHost(
             subtitleUrls = emptyList()
             subtitleSniffedAt = 0L
             lastNextEpisodeUrl = ""
+            nextEpisodePageUrl = ""
+            domSubtitleTracks = emptyList()
             currentPageUrl = url
             listener.onStateChanged(State.LOADING)
             listener.onProgress(0)
@@ -726,9 +756,10 @@ class BrowserHost(
                         0L,
                         mapOf("User-Agent" to plan.userAgent),
                         "",
-                        "",
-                        "",
-                        "",
+                        emptyList(),
+                        emptyList(),
+                        emptyList(),
+                        -1,
                         false,
                     )
                     return true
@@ -977,6 +1008,9 @@ class BrowserHost(
                 sniffedPlaylistUrls = emptyList()
                 subtitleUrls = emptyList()
                 subtitleSniffedAt = 0L
+                lastNextEpisodeUrl = ""
+                nextEpisodePageUrl = ""
+                domSubtitleTracks = emptyList()
             }
         }
         try {
@@ -987,7 +1021,11 @@ class BrowserHost(
     }
 
     private fun onVideoProbe(result: String?) {
-        if (result.isNullOrBlank() || result == "null") return
+        if (result.isNullOrBlank() || result == "null") {
+            // No video at all: a running auto-next trial still times out.
+            checkNextEpisodeTrial(playingNow = false)
+            return
+        }
         val obj = try {
             JSONObject(result.trim())
         } catch (t: Throwable) {
@@ -998,7 +1036,11 @@ class BrowserHost(
         val readyState = obj.optInt("r", 0)
         val positionSec = obj.optDouble("t", 0.0)
         val nextUrl = obj.optString("nx", "")
-        if (nextUrl.startsWith("http")) lastNextEpisodeUrl = nextUrl
+        if (nextUrl.startsWith("http")) {
+            lastNextEpisodeUrl = nextUrl
+            nextEpisodePageUrl = webView?.url.orEmpty()
+        }
+        parseDomSubtitleTracks(obj.optString("st", ""))
         val durationSec = obj.optDouble("d", 0.0)
         val audioBytes = obj.optLong("ab", -1L)
         val videoBytes = obj.optLong("vb", -1L)
@@ -1006,6 +1048,7 @@ class BrowserHost(
         checkAudioStall(
             audioBytes, videoBytes, paused, readyState, positionSec, durationSec,
         )
+        checkNextEpisodeTrial(playingNow = !paused && readyState >= 2)
         if (paused || readyState < 2) return
 
         val now = SystemClock.elapsedRealtime()
@@ -1047,16 +1090,18 @@ class BrowserHost(
         if (!headers.containsKey("User-Agent")) headers["User-Agent"] = plan.userAgent
         pauseWebVideos()
         val audioHint = LanguageHint.audioHintFrom(sniffedPlaylistUrls, chosenUrl)
-        val (subtitleUrl, subtitleLanguage, subtitleLabel) = chooseSubtitle(audioHint)
+            .ifBlank { LanguageHint.pageAudioHint(pageNow.orEmpty()) }
+        val subs = buildSubtitleHandoff(audioHint)
         onOpenNativePlayer?.invoke(
             chosenUrl,
             (positionSec * 1000).toLong(),
             headers,
             audioHint,
-            subtitleUrl,
-            subtitleLanguage,
-            subtitleLabel,
-            lastNextEpisodeUrl.isNotBlank(),
+            subs.urls,
+            subs.languages,
+            subs.labels,
+            subs.preferred,
+            computeNextCandidates(pageNow.orEmpty()).isNotEmpty(),
         )
     }
 
@@ -1181,14 +1226,66 @@ class BrowserHost(
         }
     }
 
+    /** A subtitle track the page's player declares (from the probe). */
+    private data class DomSubtitleTrack(
+        val src: String,
+        val language: String,
+        val label: String,
+        val kind: String,
+        val mode: String,
+    )
+
+    /** Subtitle candidates handed to the Leo player, plus the pick. */
+    private data class SubtitleHandoff(
+        val urls: List<String>,
+        val languages: List<String>,
+        val labels: List<String>,
+        val preferred: Int,
+    )
+
+    private fun parseDomSubtitleTracks(raw: String) {
+        val tracks = if (raw.isBlank()) {
+            emptyList()
+        } else {
+            raw.split(';').mapNotNull { entry ->
+                val fields = entry.split('~')
+                if (fields.size < 5) {
+                    null
+                } else {
+                    DomSubtitleTrack(
+                        fields[0].trim(), fields[1].trim(), fields[2].trim(),
+                        fields[3].trim(), fields[4].trim(),
+                    )
+                }
+            }
+        }
+        domSubtitleTracks = tracks
+    }
+
     /**
-     * Picks the subtitle to hand the Leo player: the freshest sniffed
-     * subtitle file matching the device language, else the site's
-     * audio language, else the first; failing that, the in-band
-     * subtitle language hinted by the site's fetched playlists
-     * (url empty — the player selects that rendition itself).
+     * Builds the subtitle handoff: every candidate the Leo player can
+     * show (the page's declared tracks first, then sniffed subtitle
+     * files), and the index to prefer — the track the SITE's player is
+     * actually showing wins, then the device language, then the site's
+     * audio language. With no external candidate, the site's showing
+     * language (or an in-band rendition hint) still rides along as a
+     * single blank-url hint so the player can mirror it in-band.
      */
-    private fun chooseSubtitle(audioHint: String): Triple<String, String, String> {
+    private fun buildSubtitleHandoff(audioHint: String): SubtitleHandoff {
+        val urls = mutableListOf<String>()
+        val languages = mutableListOf<String>()
+        val labels = mutableListOf<String>()
+        fun add(url: String, language: String, label: String) {
+            if (url.isBlank() || url in urls || urls.size >= 8) return
+            urls += url
+            languages += language
+            labels += label
+        }
+        for (track in domSubtitleTracks) {
+            if (track.src.isBlank()) continue
+            val lang = track.language.ifBlank { LanguageHint.tokenOf(track.src).orEmpty() }
+            add(track.src, lang, track.label.ifBlank { LanguageHint.nameFor(lang) ?: lang })
+        }
         val fresh = if (subtitleUrls.isNotEmpty() &&
             SystemClock.elapsedRealtime() - subtitleSniffedAt < PLAYLIST_FRESH_MILLIS
         ) {
@@ -1196,36 +1293,119 @@ class BrowserHost(
         } else {
             emptyList()
         }
-        if (fresh.isNotEmpty()) {
-            val deviceLang = java.util.Locale.getDefault().language.lowercase()
-            val pick = fresh.firstOrNull { LanguageHint.tokenOf(it) == deviceLang }
-                ?: fresh.firstOrNull {
-                    audioHint.isNotBlank() && LanguageHint.tokenOf(it) == audioHint
-                }
-                ?: fresh.first()
-            val code = LanguageHint.tokenOf(pick).orEmpty()
-            val label = LanguageHint.nameFor(code) ?: code
-            return Triple(pick, code, label)
+        for (url in fresh) {
+            val lang = LanguageHint.tokenOf(url).orEmpty()
+            add(url, lang, LanguageHint.nameFor(lang) ?: lang)
         }
-        val inBand = LanguageHint.subtitleHintFrom(sniffedPlaylistUrls)
-        return if (inBand != null) {
-            Triple("", inBand, LanguageHint.nameFor(inBand) ?: inBand)
-        } else {
-            Triple("", "", "")
+        if (urls.isEmpty()) {
+            val showing = domSubtitleTracks.firstOrNull { it.mode == "showing" }
+            val lang = showing?.language?.takeIf { it.isNotBlank() }
+                ?: LanguageHint.subtitleHintFrom(sniffedPlaylistUrls).orEmpty()
+            return if (lang.isNotBlank()) {
+                SubtitleHandoff(listOf(""), listOf(lang), listOf(""), 0)
+            } else {
+                SubtitleHandoff(emptyList(), emptyList(), emptyList(), -1)
+            }
         }
+        return SubtitleHandoff(
+            urls, languages, labels,
+            preferredSubtitleCandidateIndex(languages, labels, audioHint),
+        )
+    }
+
+    private fun preferredSubtitleCandidateIndex(
+        languages: List<String>,
+        labels: List<String>,
+        audioHint: String,
+    ): Int {
+        val showing = domSubtitleTracks.firstOrNull { it.mode == "showing" }
+        val deviceLang = java.util.Locale.getDefault().language.lowercase()
+        val wanted = listOfNotNull(
+            showing?.language?.takeIf { it.isNotBlank() },
+            deviceLang.takeIf { it.isNotBlank() },
+            audioHint.takeIf { it.isNotBlank() },
+        ).distinct()
+        for (code in wanted) {
+            for (i in languages.indices) {
+                if (LanguageHint.matches(languages[i], labels.getOrNull(i), code)) return i
+            }
+        }
+        if (showing != null && showing.label.isNotBlank()) {
+            for (i in labels.indices) {
+                if (labels[i].contains(showing.label, ignoreCase = true)) return i
+            }
+        }
+        return 0
     }
 
     /**
-     * The Leo player ended a series episode and another follows: go to
-     * the page the probe captured. False when the page offers none
-     * (a film, or a series' last episode) — the chain simply stops.
+     * Next-episode candidates for [pageUrl]: the page's own "Next
+     * Episode" link when the probe captured one HERE, then the
+     * addresses derived from the episode URL itself (same-season next,
+     * then next season's first). Empty for films.
+     */
+    private fun computeNextCandidates(pageUrl: String): List<String> {
+        val out = mutableListOf<String>()
+        val dom = lastNextEpisodeUrl
+        if (dom.startsWith("http") && nextEpisodePageUrl.isNotBlank() &&
+            nextEpisodePageUrl == pageUrl
+        ) {
+            out += dom
+        }
+        for (candidate in NextEpisode.candidatesFor(pageUrl)) {
+            if (candidate !in out) out += candidate
+        }
+        return out
+    }
+
+    /**
+     * The Leo player ended an episode and another may follow: load the
+     * first candidate and watch (via the poll) whether it truly plays.
+     * A candidate that does not play within the trial window falls
+     * through to the next (e.g. next season's opener after a finale),
+     * and the chain stops when none play. False when nothing follows
+     * (a film, or no derivable episode address).
      */
     fun openNextEpisode(): Boolean {
-        val next = lastNextEpisodeUrl
-        if (!next.startsWith("http")) return false
+        val candidates = computeNextCandidates(webView?.url.orEmpty())
+        if (candidates.isEmpty()) return false
         clearFailureLatch()
-        loadUrl(next)
+        trialCandidates = candidates
+        trialIndex = 0
+        trialStartedAt = SystemClock.elapsedRealtime()
+        trialDeadlineAt = trialStartedAt + NEXT_TRIAL_TIMEOUT_MILLIS
+        loadUrl(candidates[0])
         return true
+    }
+
+    /** Poll-time verdict on a running auto-next trial; see [openNextEpisode]. */
+    private fun checkNextEpisodeTrial(playingNow: Boolean) {
+        if (trialIndex < 0) return
+        val now = SystemClock.elapsedRealtime()
+        if (playingNow || sniffedPlaylistAt > trialStartedAt) {
+            trialIndex = -1
+            trialCandidates = emptyList()
+            return
+        }
+        if (now >= trialDeadlineAt) advanceNextEpisodeTrial()
+    }
+
+    private fun advanceNextEpisodeTrial() {
+        trialIndex += 1
+        val next = trialCandidates.getOrNull(trialIndex)
+        if (next == null) {
+            trialIndex = -1
+            trialCandidates = emptyList()
+            try {
+                onNextEpisodeFailed?.invoke()
+            } catch (t: Throwable) {
+                // The toast is best-effort.
+            }
+            return
+        }
+        trialStartedAt = SystemClock.elapsedRealtime()
+        trialDeadlineAt = trialStartedAt + NEXT_TRIAL_TIMEOUT_MILLIS
+        loadUrl(next)
     }
 
     private fun pauseWebVideos() {
@@ -1241,8 +1421,10 @@ class BrowserHost(
         try {
             val url = request.url?.toString() ?: return
             val path = url.substringBefore('?').substringBefore('#').lowercase()
-            if (!path.endsWith(".vtt") && !path.endsWith(".srt")) return
-            subtitleUrls = (subtitleUrls + url).takeLast(8)
+            val isSubFile = SUBTITLE_EXTENSIONS.any { path.endsWith(it) }
+            val isSubPath = path.contains("subtitle") || path.contains("caption")
+            if (!isSubFile && !isSubPath) return
+            subtitleUrls = (subtitleUrls + url).takeLast(24)
             subtitleSniffedAt = SystemClock.elapsedRealtime()
         } catch (t: Throwable) {
             // Best-effort, like the playlist sniffer.
@@ -1410,18 +1592,38 @@ class BrowserHost(
         val MEDIA_EXTENSIONS: List<String> =
             listOf(".m3u8", ".mpd", ".mp4", ".webm", ".mov", ".m4v")
 
+        /** Subtitle file extensions worth sniffing (web players vary). */
+        val SUBTITLE_EXTENSIONS: List<String> = listOf(
+            ".vtt", ".srt", ".ass", ".ssa", ".stl", ".sbv", ".ttml", ".dfxp", ".lrc",
+        )
+
+        /** How long a next-episode candidate gets to prove it plays. */
+        const val NEXT_TRIAL_TIMEOUT_MILLIS = 20_000L
+
         /** Largest <video> on the page, as JSON. duration is unused: live has none. */
         val VIDEO_PROBE_SCRIPT: String =
             "(function(){try{var vs=document.querySelectorAll('video');var best=null;var ba=-1;" +
                 "for(var i=0;i<vs.length;i++){var v=vs[i];var r=v.getBoundingClientRect();" +
                 "var a=r.width*r.height;if(a>ba){ba=a;best=v;}}if(!best)return null;" +
-                "var nx='';var as2=document.querySelectorAll('a[href]');" +
+                "var nx='';var as2=document.querySelectorAll('a[href],button');" +
                 "for(var q=0;q<as2.length;q++){var at=((as2[q].textContent||'')+' '+(as2[q].getAttribute('aria-label')||''));" +
-                "if(/next\\s*episode/i.test(at)){nx=as2[q].href;break;}}" +
+                "if(/next\\s*episode|next\\s+ep\\b/i.test(at)){nx=as2[q].href||as2[q].getAttribute('data-href')||'';if(nx)break;}}" +
+                "var sts='';try{var els=best.querySelectorAll('track');var tts=best.textTracks||[];var seen={};var seenL={};" +
+                "for(var i2=0;i2<els.length&&i2<12;i2++){var te=els[i2];var tt=tts[i2];" +
+                "var f=[te.src||'',te.srclang||te.lang||'',tt?(tt.label||te.label||''):te.label||'',tt?tt.kind:(te.kind||'subtitles'),tt?tt.mode:'disabled'];" +
+                "for(var j2=0;j2<f.length;j2++){f[j2]=(''+f[j2]).replace(/[~;|]/g,' ');}" +
+                "var kk=f[0]+'|'+f[1]+'|'+f[2];if(seen[kk])continue;seen[kk]=1;" +
+                "seenL[(f[1]+'|'+f[2]).toLowerCase()]=1;" +
+                "sts+=(sts?';':'')+f.join('~');}" +
+                "for(var i3=0;i3<tts.length&&i3<12;i3++){var tx=tts[i3];var lk=((tx.language||'')+'|'+(tx.label||'')).toLowerCase();" +
+                "if(seenL[lk])continue;seenL[lk]=1;" +
+                "var g=['',tx.language||'',tx.label||'',tx.kind||'',tx.mode||''];" +
+                "for(var j3=0;j3<g.length;j3++){g[j3]=(''+g[j3]).replace(/[~;|]/g,' ');}" +
+                "sts+=(sts?';':'')+g.join('~');}}catch(e2){}" +
                 "return {src:best.currentSrc||best.src||'',t:best.currentTime||0," +
                 "d:best.duration||0,p:best.paused,r:best.readyState," +
                 "ab:(typeof best.webkitAudioDecodedByteCount==='number'?best.webkitAudioDecodedByteCount:-1)," +
-                "vb:(typeof best.webkitVideoDecodedByteCount==='number'?best.webkitVideoDecodedByteCount:-1),nx:nx};" +
+                "vb:(typeof best.webkitVideoDecodedByteCount==='number'?best.webkitVideoDecodedByteCount:-1),nx:nx,st:sts};" +
                 "}catch(e){return null;}})()"
 
         /**

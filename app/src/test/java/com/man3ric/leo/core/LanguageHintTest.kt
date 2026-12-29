@@ -56,6 +56,32 @@ class LanguageHintTest {
     }
 
     @Test
+    fun `page dp slug betrays the language variant`() {
+        assertEquals(
+            "hi",
+            LanguageHint.pageAudioHint("https://cinejoy.art/play/1?dp=inception-hindi-scvPmbJTca1"),
+        )
+        assertEquals(
+            "hi",
+            LanguageHint.pageAudioHint("https://cinejoy.art/play/1?dp=spider-man-brand-new-day-hindi-full-movie-iHD2LTRdEz1"),
+        )
+        assertEquals(
+            "ta",
+            LanguageHint.pageAudioHint("https://x/watch?lang=tamil"),
+        )
+    }
+
+    @Test
+    fun `plain page slugs have no language`() {
+        assertEquals(
+            "",
+            LanguageHint.pageAudioHint("https://cinejoy.art/play/1?dp=avengers-doomsday-SNBeotfivz1"),
+        )
+        assertEquals("", LanguageHint.pageAudioHint("https://x/watch?se=1&ep=2"))
+        assertEquals("", LanguageHint.pageAudioHint("https://x/title/1-the-man-2020"))
+    }
+
+    @Test
     fun `names round trip`() {
         assertEquals("Hindi", LanguageHint.nameFor("hi"))
         assertNull(LanguageHint.nameFor("xx"))

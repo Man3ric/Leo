@@ -50,6 +50,7 @@ object DragHelper {
   var hinted = null;
   var hintedOutline = null;
   var hintEl = null;
+  var hintTimer = null;
 
   function classText(el) {
     try {
@@ -168,39 +169,114 @@ object DragHelper {
     return handle;
   }
 
-  // Structural fallback for handles that carry no drag signals at
-  // all: a small icon-only BUTTON at a row's edge, in a sibling row,
-  // as that row's ONLY focusable element. Movie posters never match:
-  // the card itself takes focus (the button IS the row), or their
-  // controls are centred, worded, or several.
-  function structuralInfo(el) {
-    if (!el || el.tagName !== 'BUTTON') return null;
-    var txt = (el.textContent || '').replace(/\s+/g, ' ')
-      .replace(/^\s+|\s+$/g, '');
-    if (txt.length > 2) return null;
-    var row = null;
-    var n = el.parentElement;
-    for (var i = 0; i < 5 && n && n.nodeType === 1 && n !== document.body; i++) {
-      if (looksLikeRow(n)) { row = n; break; }
-      n = n.parentElement;
-    }
-    if (!row) return null;
+  // Width of the VISIBLE text on an element, in px. Icon-only
+  // handles measure ~0 (SVG) or one glyph (~16px, icon font);
+  // visually-hidden labels (sr-only spans, 1px boxes) are skipped
+  // because their parent is a 1px box; real words measure far more.
+  // (The earlier textContent-length check failed on exactly those
+  // hidden labels.)
+  function visibleTextWidth(el) {
+    var total = 0;
+    try {
+      var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null);
+      var node = null;
+      while ((node = walker.nextNode())) {
+        var parent = node.parentElement;
+        if (!parent) continue;
+        var pr = parent.getBoundingClientRect();
+        if (!pr.width || pr.height < 2) continue;
+        var range = document.createRange();
+        range.selectNodeContents(node);
+        var r = range.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0 && r.height < pr.height * 2) {
+          total += r.width;
+          if (total > 48) return total;
+        }
+      }
+    } catch (e) {}
+    return total;
+  }
+
+  // A small, near-square, icon-only control at a row's left/right edge.
+  function isEdgeIconCandidate(el, row) {
+    if (!el || el.nodeType !== 1) return false;
+    var tag = el.tagName;
+    var role = '';
+    try { role = (el.getAttribute('role') || '').toLowerCase(); } catch (e) {}
+    var tabbable = false;
+    try { tabbable = el.tabIndex !== undefined && el.tabIndex >= 0; } catch (e) {}
+    if (!(tag === 'BUTTON' || tag === 'A' || role === 'button' || tabbable)) return false;
+    if (visibleTextWidth(el) > 48) return false;
     var er = rectOf(el);
     var rr = rectOf(row);
-    if (!rr.width || !er.width) return null;
-    if (er.width > rr.width * 0.35) return null;
-    var atLeft = (er.left - rr.left) < rr.width * 0.12;
-    var atRight = (rr.right - er.right) < rr.width * 0.12;
-    if (!atLeft && !atRight) return null;
-    var focusables = row.querySelectorAll(
-      'a[href],button,input,select,textarea,[tabindex]');
-    var real = 0;
-    for (var k = 0; k < focusables.length; k++) {
-      var fr = rectOf(focusables[k]);
-      if (fr.width > 0 && fr.height > 0) real++;
+    if (!rr.width || !rr.height || !er.width || !er.height) return false;
+    if (er.width > rr.width * 0.35) return false;
+    if (er.height > rr.height * 1.05) return false;
+    if (er.width > er.height * 2.2) return false;
+    var atLeft = (er.left - rr.left) < rr.width * 0.15;
+    var atRight = (rr.right - er.right) < rr.width * 0.15;
+    return atLeft || atRight;
+  }
+
+  // Tabbable-and-visible controls in a row (tabindex=-1 clutter the
+  // earlier count tripped on does not count).
+  function tabbableVisibleCount(row) {
+    var els = row.querySelectorAll('a[href],button,input,select,textarea,[tabindex]');
+    var n = 0;
+    for (var i = 0; i < els.length; i++) {
+      var e2 = els[i];
+      try { if (e2.tabIndex < 0) continue; } catch (e3) { continue; }
+      var r = rectOf(e2);
+      if (r.width > 0 && r.height > 0) n++;
     }
-    if (real !== 1) return null;
-    return { item: row, handle: el };
+    return n;
+  }
+
+  // Structural fallback for handles that carry no drag signals at
+  // all: a small icon-only control at the edge of a WIDE, SHORT list
+  // row (width at least 1.8x height — server/settings rows yes, poster
+  // cards no), the row holding at most two tabbable controls. The
+  // candidate may be the focused element itself or another control
+  // inside the row (in case focus landed on the row).
+  function structuralInfo(el) {
+    if (!el || el.nodeType !== 1) return null;
+    var n = el;
+    for (var i = 0; i < 6 && n && n.nodeType === 1 && n !== document.body; i++) {
+      if (looksLikeRow(n)) {
+        var rr = rectOf(n);
+        if (rr.width > 0 && rr.height > 0 &&
+            rr.width >= rr.height * 1.8 &&
+            tabbableVisibleCount(n) <= 2) {
+          if (isEdgeIconCandidate(el, n)) return { item: n, handle: el };
+          var kids = n.querySelectorAll('button,a[href],[role="button"],[tabindex]');
+          for (var k = 0; k < kids.length && k < 24; k++) {
+            if (isEdgeIconCandidate(kids[k], n)) {
+              return { item: n, handle: kids[k] };
+            }
+          }
+        }
+      }
+      n = n.parentElement;
+    }
+    return null;
+  }
+
+  function describeEl(el) {
+    try {
+      var t = (el && el.tagName) || '?';
+      var c = classText(el || document.body).replace(/\s+/g, ' ');
+      c = c.replace(/^\s+|\s+$/g, '');
+      if (c.length > 34) c = c.substring(0, 34) + '...';
+      return t + (c ? ' ' + c : '');
+    } catch (e) { return '?'; }
+  }
+
+  function showMissPill(el) {
+    showHint('Leo drag: no handle recognised on ' + describeEl(el));
+    try {
+      if (hintTimer) clearTimeout(hintTimer);
+      hintTimer = setTimeout(hideHint, 3500);
+    } catch (e) {}
   }
 
   function findDragInfo(el) {
@@ -221,6 +297,7 @@ object DragHelper {
   }
 
   function showHint(text) {
+    try { if (hintTimer) { clearTimeout(hintTimer); hintTimer = null; } } catch (e) {}
     try {
       if (!hintEl) {
         hintEl = document.createElement('div');
@@ -461,6 +538,10 @@ object DragHelper {
         var info = findDragInfo(document.activeElement);
         if (info) {
           e.preventDefault(); e.stopPropagation(); pickUp(info);
+        } else {
+          // Diagnostic for the couch: exactly what Leo failed to
+          // recognise, so the report can name the element.
+          showMissPill(document.activeElement);
         }
       }
     } catch (err) {}

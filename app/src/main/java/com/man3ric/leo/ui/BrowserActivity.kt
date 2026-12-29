@@ -176,16 +176,26 @@ class BrowserActivity : ComponentActivity() {
         host.nativePlayerEnabled = prefs.preferNativePlayer
         host.onOpenNativePlayer = {
             url, positionMs, headers, audioLanguage,
-            subtitleUrl, subtitleLanguage, subtitleLabel, hasNext ->
+            subtitleUrls, subtitleLanguages, subtitleLabels, preferredSubtitle, hasNext ->
             awaitingPlayerReturn = true
             playerLauncher.launch(
                 Intent(this, PlayerActivity::class.java)
                     .putExtra(PlayerActivity.EXTRA_URL, url)
                     .putExtra(PlayerActivity.EXTRA_POSITION_MS, positionMs)
                     .putExtra(PlayerActivity.EXTRA_AUDIO_LANGUAGE, audioLanguage)
-                    .putExtra(PlayerActivity.EXTRA_SUBTITLE_URL, subtitleUrl)
-                    .putExtra(PlayerActivity.EXTRA_SUBTITLE_LANGUAGE, subtitleLanguage)
-                    .putExtra(PlayerActivity.EXTRA_SUBTITLE_LABEL, subtitleLabel)
+                    .putExtra(
+                        PlayerActivity.EXTRA_SUBTITLE_URLS,
+                        subtitleUrls.toTypedArray(),
+                    )
+                    .putExtra(
+                        PlayerActivity.EXTRA_SUBTITLE_LANGUAGES,
+                        subtitleLanguages.toTypedArray(),
+                    )
+                    .putExtra(
+                        PlayerActivity.EXTRA_SUBTITLE_LABELS,
+                        subtitleLabels.toTypedArray(),
+                    )
+                    .putExtra(PlayerActivity.EXTRA_SUBTITLE_PREFERRED, preferredSubtitle)
                     .putExtra(PlayerActivity.EXTRA_HAS_NEXT, hasNext)
                     .putExtra(
                         PlayerActivity.EXTRA_HEADER_KEYS,
@@ -196,6 +206,9 @@ class BrowserActivity : ComponentActivity() {
                         headers.values.toTypedArray(),
                     ),
             )
+        }
+        host.onNextEpisodeFailed = {
+            Toast.makeText(this, R.string.player_no_more_episodes, Toast.LENGTH_LONG).show()
         }
 
         wireToolbar()

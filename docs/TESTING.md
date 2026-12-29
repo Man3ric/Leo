@@ -159,7 +159,10 @@ Two settings exist for awkward sites (**Menu → Settings**):
   (then reload the page): focus a row, press **OK** to pick it up, **▲ ▼** to move
   it one place at a time, **OK** again to drop it — the site saves the new order,
   so it is set-once. Turn it back off for plain navigation; it only ever touches
-  rows that look draggable. If OK does nothing on a row, tell me what its handle looks like (icon, button, wording) — that is what Leo recognises it by.
+  rows that look draggable. If OK still does nothing on the server list, Leo now
+  tells you why: a pill at the bottom reads “Leo drag: no handle recognised on …”
+  followed by the element it was looking at. Read me that pill text (a photo is
+  fine) — it names the exact element Leo failed to recognise.
 - **Stretch video to fill screen: off** (the default) — the Leo player
   matches the site's picture shape by default, black bars and all. Turn
   this on if you would rather have the picture stretch/crop to fill the
@@ -195,10 +198,18 @@ Scroll down if you want the rest — a photo of the whole report is even better,
 |---|---|---|---|
 | 1 | **Settings scrolls both ways** | **MENU → Settings**, then keep pressing **DOWN** | The list follows the highlight down to the last toggle (*Leo player for streams*); **UP** scrolls back. Every setting is reachable |
 | 2 | **The Leo player shows the picture** | Play a film and let Leo take over | Picture **and** sound together, in the film's own shape with black bars where needed — the same aspect ratio the site's player shows. The built-in player now recovers like the site's does: if the stream hiccups mid-film (a brief "Recovering the stream…" message), it skips a little way forward (and re-fetches the stream if that isn't enough) and carries on instead of quitting. If it ever freezes on that message instead, press RIGHT once to seek forward — and tell me, because that tells me which cure works on your TV. Only if it truly can't play does it hand you straight back to the site's player — you may glimpse "Couldn't play this stream" — at the same spot, and it will not grab that film again. If the picture plays silent without that message, photograph the top of Diagnostics: the player logs its track choices (and languages) there on every start. Any key shows seek/volume/time — **hold** LEFT/RIGHT and the seek accelerates (10s taps, then bigger skips the longer you hold) — they tuck away, BACK returns to the page, and the site's player resumes the film exactly where Leo's left off (never from the start). When the film has more than one audio language, Leo's player
-now picks the same language the site's player is using; subtitles the site fetched come
-with it, and **INFO** in the Leo player cycles subtitles on/off. For a series, the Leo
-player moves on to the next episode by itself when one ends (3-second “Up next” grace;
-BACK cancels) — single movies just end. **Also watch in the site's own player:** if the sound ever dies while the picture carries on (the known Light-server glitch), Leo should quietly skip ahead about 10 seconds within ~15 seconds and the sound comes back — please tell me whether it does. Diagnostics will say "site player audio stall" when it fires |
+now picks the same language the site's player is using (Leo reads it from the page
+address and the stream requests). **Subtitles** come with it too: Leo takes the
+subtitle tracks the site's player declares — the one the site is showing, or the
+first in your language, starts on — and **INFO** in the Leo player cycles through
+them and off. If subtitles still don't appear, photograph the top of Diagnostics:
+the player's “ready” line now ends with `subs … cand=N pref=M`, which says how many
+subtitle tracks Leo was handed and whether one got selected. For a series, an
+**“Up next episode…”** pill appears near the credits (like the site's ~98% button)
+and the next episode starts by itself at the end (BACK cancels the advance); at a
+season finale it tries the next season's first episode, and at the very end of a
+series it shows “No more episodes” and stops — single movies simply end and never
+autoplay. **Also watch in the site's own player:** if the sound ever dies while the picture carries on (the known Light-server glitch), Leo should quietly skip ahead about 10 seconds within ~15 seconds and the sound comes back — please tell me whether it does. Diagnostics will say "site player audio stall" when it fires |
 | 3 | **No black page on launch** | Close Leo completely, open it again; then try **Reload** | The page appears on its own — no D-pad press needed to wake it |
 | 4 | **Site-player controls stay put** | If the film plays in the *site's* player, walk slowly to the servers icon | The controls stay visible while you choose, instead of fading out half-way |
 | 5 | **Navigation is still good** | Home page rows; open a film, flip between Play and the vote buttons | LEFT/RIGHT stays in the row; UP/DOWN flips back and forth reversibly |
