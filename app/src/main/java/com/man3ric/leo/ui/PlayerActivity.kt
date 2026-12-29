@@ -2,6 +2,7 @@ package com.man3ric.leo.ui
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.media.AudioManager
 import android.os.Bundle
 import android.os.Handler
@@ -18,6 +19,7 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -32,6 +34,7 @@ import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.man3ric.leo.R
+import com.man3ric.leo.core.LanguageHint
 import com.man3ric.leo.core.PlayerTime
 import com.man3ric.leo.core.leoPrefs
 
@@ -59,6 +62,23 @@ class PlayerActivity : ComponentActivity() {
 
     /** Handoff headers for [streamUrl] (UA/cookie re-derived per load). */
     private var streamHeaders: MutableMap<String, String> = mutableMapOf()
+
+    /** Audio language the site's player chose (hint from sniffed URLs). */
+    private var audioLanguageHint: String = ""
+
+    /** Subtitle hint from the browser: external track and/or language. */
+    private var subtitleUrlHint: String = ""
+    private var subtitleLanguageHint: String = ""
+    private var subtitleLabelHint: String = ""
+
+    /** -2 auto (mirror site), -1 off, >= 0 explicit subtitle track. */
+    private var subsMode = SUBS_OFF
+
+    /** True once the user has cycled subtitles with INFO this session. */
+    private var subsTouched = false
+
+    /** True when the page offered a next episode at handoff. */
+    private var hasNextEpisode = false
 
     /** True once a READY state actually showed an audio track. */
     private var hadAudioTrack = false
@@ -115,6 +135,17 @@ class PlayerActivity : ComponentActivity() {
         val exo = player ?: return@Runnable
         if (exo.playWhenReady && exo.playbackState != Player.STATE_READY) {
             triggerRecovery("startup stall", seekNudgeFirst = false)
+        }
+    }
+
+    /** Auto-advance to the next episode after the up-next grace. */
+    private val upNextRunnable = Runnable {
+        if (!bailedOut) {
+            setResult(
+                RESULT_NEXT_EPISODE,
+                Intent().putExtra(EXTRA_POSITION_MS, currentPositionSafe()),
+            )
+            finish()
         }
     }
 
@@ -197,6 +228,16 @@ class PlayerActivity : ComponentActivity() {
 
         streamUrl = url
         streamHeaders = HashMap(intentHeaders())
+        audioLanguageHint = intent.getStringExtra(EXTRA_AUDIO_LANGUAGE).orEmpty()
+        subtitleUrlHint = intent.getStringExtra(EXTRA_SUBTITLE_URL).orEmpty()
+        subtitleLanguageHint = intent.getStringExtra(EXTRA_SUBTITLE_LANGUAGE).orEmpty()
+        subtitleLabelHint = intent.getStringExtra(EXTRA_SUBTITLE_LABEL).orEmpty()
+        subsMode = if (subtitleUrlHint.isNotBlank() || subtitleLanguageHint.isNotBlank()) {
+            SUBS_AUTO
+        } else {
+            SUBS_OFF
+        }
+        hasNextEpisode = intent.getBooleanExtra(EXTRA_HAS_NEXT, false)
 
         val httpFactory = buildHttpFactory()
 
@@ -211,6 +252,7 @@ class PlayerActivity : ComponentActivity() {
                             handler.removeCallbacks(startupWatchdogRunnable)
                             pokeControls()
                             ensureAudioTrack()
+                            applySubtitleMode(announce = false)
                             // A stretch of clean playback earns a fresh
                             // recovery budget for the next failure.
                             handler.removeCallbacks(resetRecoveryRunnable)
@@ -223,7 +265,13 @@ class PlayerActivity : ComponentActivity() {
                         Player.STATE_ENDED -> {
                             ended = true
                             seekVirtualMs = -1L
-                            pokeControls(getString(R.string.player_glyph_play))
+                            if (hasNextEpisode && !bailedOut) {
+                                pokeControls(getString(R.string.player_up_next))
+                                handler.removeCallbacks(upNextRunnable)
+                                handler.postDelayed(upNextRunnable, UP_NEXT_DELAY_MILLIS)
+                            } else {
+                                pokeControls(getString(R.string.player_glyph_play))
+                            }
                         }
 
                         else -> Unit
@@ -250,7 +298,7 @@ class PlayerActivity : ComponentActivity() {
                 }
             },
         )
-        exo.setMediaSource(buildSource(MediaItem.fromUri(url), url, httpFactory))
+        exo.setMediaSource(buildSource(buildMediaItem(url), url, httpFactory))
         val startMs = intent.getLongExtra(EXTRA_POSITION_MS, 0L)
         player = exo
         // Take the audio stage properly — media usage, with audio focus
@@ -277,6 +325,28 @@ class PlayerActivity : ComponentActivity() {
         // the aspect-ratio fit.
         playerView.player = exo
         handler.postDelayed(startupWatchdogRunnable, STARTUP_WATCHDOG_MILLIS)
+    }
+
+    /** The stream as a MediaItem, with the hinted external subtitle attached. */
+    private fun buildMediaItem(url: String): MediaItem {
+        val builder = MediaItem.Builder().setUri(url)
+        if (subtitleUrlHint.isNotBlank()) {
+            val mime = if (subtitleUrlHint.substringBefore('?').lowercase().endsWith(".srt")) {
+                MimeTypes.TEXT_SRT
+            } else {
+                MimeTypes.TEXT_VTT
+            }
+            builder.setSubtitleConfigurations(
+                listOf(
+                    MediaItem.SubtitleConfiguration.Builder(Uri.parse(subtitleUrlHint))
+                        .setMimeType(mime)
+                        .setLanguage(subtitleLanguageHint)
+                        .setLabel(subtitleLabelHint)
+                        .build(),
+                ),
+            )
+        }
+        return builder.build()
     }
 
     /** HLS/DASH/progressive, picked by the stream's own extension. */
@@ -321,7 +391,14 @@ class PlayerActivity : ComponentActivity() {
             )
             if (audioGroup != null) {
                 hadAudioTrack = true
-                if (!audioGroup.isSelected) selectAudioTrack(audioGroup)
+                // The site's chosen language wins over the player's
+                // default: same film, same language as the site's.
+                val hintIndex = audioLanguageTrackIndex(audioGroup)
+                when {
+                    hintIndex != null -> selectAudioTrack(audioGroup, hintIndex)
+                    !audioGroup.isSelected -> selectAudioTrack(audioGroup, 0)
+                    else -> Unit
+                }
                 return
             }
             // No audio track in the current track list.
@@ -370,12 +447,119 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
+    /** Index of the audio track matching the site's language hint, if any. */
+    private fun audioLanguageTrackIndex(audioGroup: Tracks.Group): Int? {
+        val hint = audioLanguageHint.takeIf { it.isNotBlank() } ?: return null
+        for (i in 0 until audioGroup.length) {
+            val fmt = audioGroup.mediaTrackGroup.getFormat(i)
+            if (LanguageHint.matches(fmt.language, fmt.label, hint)) return i
+        }
+        return null
+    }
+
+    /** Index of the preferred subtitle track (hint, then device language). */
+    private fun preferredSubtitleIndex(group: Tracks.Group): Int? {
+        val deviceLang = java.util.Locale.getDefault().language.lowercase()
+        val wanted = listOf(subtitleLanguageHint, deviceLang)
+            .map { it.lowercase() }.filter { it.isNotBlank() }.distinct()
+        for (code in wanted) {
+            for (i in 0 until group.length) {
+                val fmt = group.mediaTrackGroup.getFormat(i)
+                if (LanguageHint.matches(fmt.language, fmt.label, code)) return i
+            }
+        }
+        return if (group.length > 0) 0 else null
+    }
+
+    /** Applies the subtitle mode; [announce] flashes the result (INFO key). */
+    private fun applySubtitleMode(announce: Boolean) {
+        val exo = player ?: return
+        if (subsMode == SUBS_OFF && !subsTouched) return
+        try {
+            val group = exo.currentTracks.groups
+                .firstOrNull { it.type == C.TRACK_TYPE_TEXT }
+            val params = exo.trackSelectionParameters.buildUpon()
+            when {
+                subsMode == SUBS_OFF -> {
+                    if (group != null) {
+                        params.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                    }
+                }
+
+                subsMode >= 0 -> {
+                    params.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    if (group != null && group.length > 0) {
+                        params.setOverrideForType(
+                            group.mediaTrackGroup,
+                            subsMode.coerceAtMost(group.length - 1),
+                        )
+                    }
+                }
+
+                else -> {
+                    params.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    if (group != null && group.length > 0) {
+                        preferredSubtitleIndex(group)?.let { index ->
+                            params.setOverrideForType(group.mediaTrackGroup, index)
+                        }
+                    }
+                }
+            }
+            exo.trackSelectionParameters = params.build()
+            if (announce) pokeControls(subtitleFlashText(group))
+        } catch (t: Throwable) {
+            // Subtitles are best-effort.
+        }
+    }
+
+    private fun subtitleFlashText(group: Tracks.Group?): String {
+        if (subsMode == SUBS_OFF || group == null || group.length == 0) {
+            return getString(R.string.player_subs_off)
+        }
+        val index = when {
+            subsMode >= 0 -> subsMode.coerceAtMost(group.length - 1)
+            else -> preferredSubtitleIndex(group) ?: 0
+        }
+        val fmt = group.mediaTrackGroup.getFormat(index)
+        val name = fmt.label?.takeIf { it.isNotBlank() }
+            ?: fmt.language?.takeIf { it.isNotBlank() }
+            ?: "track ${index + 1}"
+        return getString(R.string.player_subs_on, name)
+    }
+
+    /** INFO: cycle subtitles auto -> each track -> off. */
+    private fun cycleSubtitles() {
+        val exo = player ?: return
+        subsTouched = true
+        val group = exo.currentTracks.groups
+            .firstOrNull { it.type == C.TRACK_TYPE_TEXT }
+        if (group == null || group.length == 0) {
+            // No text group visible (a disabled type hides it):
+            // toggle the mode anyway; the next READY applies it.
+            subsMode = if (subsMode == SUBS_OFF) 0 else SUBS_OFF
+            if (subsMode == SUBS_OFF) {
+                pokeControls(getString(R.string.player_subs_off))
+            } else {
+                pokeControls(getString(R.string.player_subs_on, "track 1"))
+            }
+            applySubtitleMode(announce = false)
+            return
+        }
+        val current = when {
+            subsMode == SUBS_AUTO -> preferredSubtitleIndex(group) ?: 0
+            subsMode < 0 -> -1
+            else -> subsMode
+        }
+        subsMode = if (current >= group.length - 1) SUBS_OFF else current + 1
+        applySubtitleMode(announce = true)
+    }
+
     /** Forces the given audio track on; the default selector can leave it off. */
-    private fun selectAudioTrack(audioGroup: Tracks.Group) {
+    private fun selectAudioTrack(audioGroup: Tracks.Group, index: Int = 0) {
         val exo = player ?: return
         try {
             exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
-                .setOverrideForType(TrackSelectionOverride(audioGroup.mediaTrackGroup, 0))
+                .setOverrideForType(TrackSelectionOverride(audioGroup.mediaTrackGroup, index))
                 .build()
         } catch (t: Throwable) {
             // Selection is best-effort; a later READY retries.
@@ -487,7 +671,7 @@ class PlayerActivity : ComponentActivity() {
         try {
             val factory = buildHttpFactory()
             exo.setMediaSource(
-                buildSource(MediaItem.fromUri(streamUrl), streamUrl, factory),
+                buildSource(buildMediaItem(streamUrl), streamUrl, factory),
             )
             exo.prepare()
             if (positionMs > 0) exo.seekTo(positionMs)
@@ -550,7 +734,12 @@ class PlayerActivity : ComponentActivity() {
     private fun describeGroup(group: Tracks.Group?): String {
         if (group == null) return "none in stream"
         val codec = group.mediaTrackGroup.getFormat(0).sampleMimeType ?: "unknown codec"
-        return if (group.isSelected) "selected ($codec)" else "not selected ($codec)"
+        val langs = (0 until group.length)
+            .mapNotNull { group.mediaTrackGroup.getFormat(it).language }
+            .distinct()
+        val langPart = if (langs.isEmpty()) "" else ", ${langs.joinToString("/")}"
+        return if (group.isSelected) "selected ($codec$langPart)"
+        else "not selected ($codec$langPart)"
     }
 
     private fun intentHeaders(): MutableMap<String, String> {
@@ -584,6 +773,7 @@ class PlayerActivity : ComponentActivity() {
                 cancelRecoveryPause()
                 if (exo != null) {
                     if (ended) {
+                        handler.removeCallbacks(upNextRunnable)
                         ended = false
                         exo.seekTo(0)
                         exo.play()
@@ -612,6 +802,11 @@ class PlayerActivity : ComponentActivity() {
                 cancelRecoveryPause()
                 exo?.pause()
                 pokeControls(getString(R.string.player_glyph_pause))
+                return true
+            }
+
+            KeyEvent.KEYCODE_INFO -> {
+                cycleSubtitles()
                 return true
             }
 
@@ -806,6 +1001,15 @@ class PlayerActivity : ComponentActivity() {
         /** Result code: playback failed; the browser must not re-grab this film. */
         const val RESULT_FAILED = 1001
 
+        /** Result code: episode ended and the next one should play. */
+        const val RESULT_NEXT_EPISODE = 1002
+
+        const val EXTRA_AUDIO_LANGUAGE = "audio_language"
+        const val EXTRA_SUBTITLE_URL = "subtitle_url"
+        const val EXTRA_SUBTITLE_LANGUAGE = "subtitle_language"
+        const val EXTRA_SUBTITLE_LABEL = "subtitle_label"
+        const val EXTRA_HAS_NEXT = "has_next"
+
         const val EXTRA_URL = "url"
         const val EXTRA_POSITION_MS = "position_ms"
         const val EXTRA_HEADER_KEYS = "header_keys"
@@ -818,6 +1022,9 @@ class PlayerActivity : ComponentActivity() {
         private const val RECOVERY_PAUSE_PLAY_MILLIS = 1_500L
         private const val RECOVERY_WATCHDOG_MILLIS = 12_000L
         private const val STARTUP_WATCHDOG_MILLIS = 12_000L
+        private const val UP_NEXT_DELAY_MILLIS = 3_000L
+        private const val SUBS_AUTO = -2
+        private const val SUBS_OFF = -1
         private const val INITIAL_AUDIO_RECHECK_MILLIS = 2_500L
         private const val CONTROLS_VISIBLE_MILLIS = 3_000L
         private const val TICK_MILLIS = 250L

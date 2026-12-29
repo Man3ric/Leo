@@ -87,6 +87,8 @@ class BrowserActivity : ComponentActivity() {
         if (result.resultCode == PlayerActivity.RESULT_FAILED) {
             playerFailed = true
             host.noteNativePlayerFailed(playerReturnPositionMs)
+        } else if (result.resultCode == PlayerActivity.RESULT_NEXT_EPISODE) {
+            playerNextEpisode = true
         }
     }
 
@@ -95,6 +97,9 @@ class BrowserActivity : ComponentActivity() {
 
     /** True when the player result was a failure already handled above. */
     private var playerFailed = false
+
+    /** True when the player ended an episode and the next one should play. */
+    private var playerNextEpisode = false
 
     /** Tucks the toolbar away after a few seconds without a key press. */
     private val hideChromeRunnable = Runnable {
@@ -169,12 +174,19 @@ class BrowserActivity : ComponentActivity() {
             prefs.recordFailure("could not load $url — $reason")
         }
         host.nativePlayerEnabled = prefs.preferNativePlayer
-        host.onOpenNativePlayer = { url, positionMs, headers ->
+        host.onOpenNativePlayer = {
+            url, positionMs, headers, audioLanguage,
+            subtitleUrl, subtitleLanguage, subtitleLabel, hasNext ->
             awaitingPlayerReturn = true
             playerLauncher.launch(
                 Intent(this, PlayerActivity::class.java)
                     .putExtra(PlayerActivity.EXTRA_URL, url)
                     .putExtra(PlayerActivity.EXTRA_POSITION_MS, positionMs)
+                    .putExtra(PlayerActivity.EXTRA_AUDIO_LANGUAGE, audioLanguage)
+                    .putExtra(PlayerActivity.EXTRA_SUBTITLE_URL, subtitleUrl)
+                    .putExtra(PlayerActivity.EXTRA_SUBTITLE_LANGUAGE, subtitleLanguage)
+                    .putExtra(PlayerActivity.EXTRA_SUBTITLE_LABEL, subtitleLabel)
+                    .putExtra(PlayerActivity.EXTRA_HAS_NEXT, hasNext)
                     .putExtra(
                         PlayerActivity.EXTRA_HEADER_KEYS,
                         headers.keys.toTypedArray(),
@@ -577,9 +589,14 @@ class BrowserActivity : ComponentActivity() {
             // where Leo's left off (a failure already latched the film
             // and resumed it, in the result callback above).
             awaitingPlayerReturn = false
-            if (!playerFailed) {
+            if (playerNextEpisode) {
+                // Series flow: straight to the next episode's page —
+                // its probe handoff starts the Leo player again.
+                host.openNextEpisode()
+            } else if (!playerFailed) {
                 host.noteNativePlayerClosed(playerReturnPositionMs)
             }
+            playerNextEpisode = false
             playerFailed = false
             playerReturnPositionMs = 0L
         }

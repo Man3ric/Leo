@@ -168,6 +168,41 @@ object DragHelper {
     return handle;
   }
 
+  // Structural fallback for handles that carry no drag signals at
+  // all: a small icon-only BUTTON at a row's edge, in a sibling row,
+  // as that row's ONLY focusable element. Movie posters never match:
+  // the card itself takes focus (the button IS the row), or their
+  // controls are centred, worded, or several.
+  function structuralInfo(el) {
+    if (!el || el.tagName !== 'BUTTON') return null;
+    var txt = (el.textContent || '').replace(/\s+/g, ' ')
+      .replace(/^\s+|\s+$/g, '');
+    if (txt.length > 2) return null;
+    var row = null;
+    var n = el.parentElement;
+    for (var i = 0; i < 5 && n && n.nodeType === 1 && n !== document.body; i++) {
+      if (looksLikeRow(n)) { row = n; break; }
+      n = n.parentElement;
+    }
+    if (!row) return null;
+    var er = rectOf(el);
+    var rr = rectOf(row);
+    if (!rr.width || !er.width) return null;
+    if (er.width > rr.width * 0.35) return null;
+    var atLeft = (er.left - rr.left) < rr.width * 0.12;
+    var atRight = (rr.right - er.right) < rr.width * 0.12;
+    if (!atLeft && !atRight) return null;
+    var focusables = row.querySelectorAll(
+      'a[href],button,input,select,textarea,[tabindex]');
+    var real = 0;
+    for (var k = 0; k < focusables.length; k++) {
+      var fr = rectOf(focusables[k]);
+      if (fr.width > 0 && fr.height > 0) real++;
+    }
+    if (real !== 1) return null;
+    return { item: row, handle: el };
+  }
+
   function findDragInfo(el) {
     if (!el || el.nodeType !== 1 || el === document.body) return null;
     var n = el;
@@ -182,7 +217,7 @@ object DragHelper {
       }
       n = n.parentElement;
     }
-    return null;
+    return structuralInfo(el);
   }
 
   function showHint(text) {
@@ -387,8 +422,16 @@ object DragHelper {
     if (!picked || !picked.parentElement) return;
     var target = dir < 0 ? picked.previousElementSibling : picked.nextElementSibling;
     if (!target) return;
-    var info = findDragInfo(picked);
-    dragOnce(picked, info ? info.handle : picked, target, dir);
+    // Reuse the grabbed handle node (re-resolving from the row can
+    // lose a structurally-detected handle); only look again when the
+    // cached one has left the document (a re-rendered row).
+    var handle = pickedHandle;
+    if (!handle || !document.contains(handle)) {
+      var info = findDragInfo(picked);
+      handle = info ? info.handle : picked;
+      pickedHandle = handle;
+    }
+    dragOnce(picked, handle, target, dir);
   }
 
   document.addEventListener('keydown', function (e) {

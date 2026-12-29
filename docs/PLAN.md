@@ -889,6 +889,30 @@ handle button with the row resolved as its sibling row. The synthetic
 drag is now more faithful: native event order (pointer, touch, mouse),
 touch events included, moves retargeted at elementFromPoint like a
 real pointer, slower traversal. Version 0.3.12 (code 19).
+
+**TV round seventeen (2026-12-25) — structural drag handles, audio
+language mirroring, subtitles, auto-next-episode.** (1) Drag still
+unrecognised on Cinejoy: the focusable part is a small handle BUTTON
+at the row's left carrying none of the signals. Added a strict
+structural fallback: an icon-only (≤2 chars) BUTTON at a row edge,
+≤35% of its sibling row's width, as that row's ONLY focusable
+element — posters (row itself focused, centred/worded/multiple
+controls) stay excluded; moveBy reuses the grabbed handle node.
+(2) Multi-audio streams played different languages site vs Leo: the
+sniffer now records every playlist URL; `core/LanguageHint`
+extracts the language token from the site's fetched rendition URLs
+(most recent wins) and the Leo player force-selects the matching
+audio track at READY. Diagnostics logs track languages.
+(3) Subtitles: .vtt/.srt requests are sniffed; the likeliest subtitle
+(device language, then audio hint) rides along as an external text
+track, in-band subtitle renditions are mirrored via the same hint,
+and INFO cycles subtitle tracks/off in the Leo player.
+(4) Auto next episode (Leo player only): the probe captures a
+"Next Episode" link; when present at handoff the player
+auto-advances 3s after ENDED via RESULT_NEXT_EPISODE and the browser
+navigates there (re-handoff plays it); movies have no such link and
+simply end, and a series' last episode ends the chain.
+Version 0.3.13 (code 20).
  (0.3.9 itself was not yet TV-tested; the user tests
 0.3.9+0.3.10 together.)
 

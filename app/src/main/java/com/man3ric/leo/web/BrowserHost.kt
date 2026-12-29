@@ -26,6 +26,7 @@ import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.man3ric.leo.core.Blocklist
+import com.man3ric.leo.core.LanguageHint
 import com.man3ric.leo.core.DeviceProfile
 import com.man3ric.leo.core.PrefStore
 import com.man3ric.leo.core.SiteEntry
@@ -108,8 +109,16 @@ class BrowserHost(
     var nativePlayerEnabled: Boolean = true
 
     /** A stream was found playing in the page; the activity opens the Leo player. */
-    var onOpenNativePlayer: ((url: String, positionMs: Long, headers: Map<String, String>) -> Unit)? =
-        null
+    var onOpenNativePlayer: ((
+        url: String,
+        positionMs: Long,
+        headers: Map<String, String>,
+        audioLanguage: String,
+        subtitleUrl: String,
+        subtitleLanguage: String,
+        subtitleLabel: String,
+        hasNext: Boolean,
+    ) -> Unit)? = null
 
     @Volatile
     private var sniffedPlaylistUrl: String = ""
@@ -155,6 +164,16 @@ class BrowserHost(
      * thread at handoff; read by "Skip server".
      */
     @Volatile private var lastStreamHost: String = ""
+
+    /** Every playlist URL seen on this page (newest last, capped). */
+    @Volatile private var sniffedPlaylistUrls: List<String> = emptyList()
+
+    /** Subtitle files (.vtt/.srt) seen on this page (newest last, capped). */
+    @Volatile private var subtitleUrls: List<String> = emptyList()
+    @Volatile private var subtitleSniffedAt: Long = 0L
+
+    /** "Next Episode" link from the latest probe, if the page offers one. */
+    private var lastNextEpisodeUrl: String = ""
 
     /** Page the current sniffed playlist belongs to (SPA-safe reset). */
     @Volatile private var sniffPageUrl: String? = null
@@ -586,6 +605,7 @@ class BrowserHost(
             view: WebView,
             request: WebResourceRequest,
         ): WebResourceResponse? {
+            noteSubtitleRequest(request)
             notePlaylistRequest(request)
             if (isSkippedStreamRequest(request)) {
                 return WebResourceResponse(
@@ -612,6 +632,10 @@ class BrowserHost(
             sniffedPlaylistHeaders = emptyMap()
             sniffedPlaylistAt = 0L
             sniffPageUrl = url
+            sniffedPlaylistUrls = emptyList()
+            subtitleUrls = emptyList()
+            subtitleSniffedAt = 0L
+            lastNextEpisodeUrl = ""
             currentPageUrl = url
             listener.onStateChanged(State.LOADING)
             listener.onProgress(0)
@@ -945,6 +969,9 @@ class BrowserHost(
                 sniffedPlaylistHeaders = emptyMap()
                 sniffedPlaylistAt = 0L
                 sniffPageUrl = pageNow
+                sniffedPlaylistUrls = emptyList()
+                subtitleUrls = emptyList()
+                subtitleSniffedAt = 0L
             }
         }
         try {
@@ -965,6 +992,8 @@ class BrowserHost(
         val paused = obj.optBoolean("p", true)
         val readyState = obj.optInt("r", 0)
         val positionSec = obj.optDouble("t", 0.0)
+        val nextUrl = obj.optString("nx", "")
+        if (nextUrl.startsWith("http")) lastNextEpisodeUrl = nextUrl
         val durationSec = obj.optDouble("d", 0.0)
         val audioBytes = obj.optLong("ab", -1L)
         val videoBytes = obj.optLong("vb", -1L)
@@ -1012,7 +1041,18 @@ class BrowserHost(
         }
         if (!headers.containsKey("User-Agent")) headers["User-Agent"] = plan.userAgent
         pauseWebVideos()
-        onOpenNativePlayer?.invoke(chosenUrl, (positionSec * 1000).toLong(), headers)
+        val audioHint = LanguageHint.audioHintFrom(sniffedPlaylistUrls, chosenUrl)
+        val (subtitleUrl, subtitleLanguage, subtitleLabel) = chooseSubtitle(audioHint)
+        onOpenNativePlayer?.invoke(
+            chosenUrl,
+            (positionSec * 1000).toLong(),
+            headers,
+            audioHint,
+            subtitleUrl,
+            subtitleLanguage,
+            subtitleLabel,
+            lastNextEpisodeUrl.isNotBlank(),
+        )
     }
 
     /** Seeks the site's player to [positionMs] and plays; remembers it for a reload. */
@@ -1136,11 +1176,71 @@ class BrowserHost(
         }
     }
 
+    /**
+     * Picks the subtitle to hand the Leo player: the freshest sniffed
+     * subtitle file matching the device language, else the site's
+     * audio language, else the first; failing that, the in-band
+     * subtitle language hinted by the site's fetched playlists
+     * (url empty — the player selects that rendition itself).
+     */
+    private fun chooseSubtitle(audioHint: String): Triple<String, String, String> {
+        val fresh = if (subtitleUrls.isNotEmpty() &&
+            SystemClock.elapsedRealtime() - subtitleSniffedAt < PLAYLIST_FRESH_MILLIS
+        ) {
+            subtitleUrls
+        } else {
+            emptyList()
+        }
+        if (fresh.isNotEmpty()) {
+            val deviceLang = java.util.Locale.getDefault().language.lowercase()
+            val pick = fresh.firstOrNull { LanguageHint.tokenOf(it) == deviceLang }
+                ?: fresh.firstOrNull {
+                    audioHint.isNotBlank() && LanguageHint.tokenOf(it) == audioHint
+                }
+                ?: fresh.first()
+            val code = LanguageHint.tokenOf(pick).orEmpty()
+            val label = LanguageHint.nameFor(code) ?: code
+            return Triple(pick, code, label)
+        }
+        val inBand = LanguageHint.subtitleHintFrom(sniffedPlaylistUrls)
+        return if (inBand != null) {
+            Triple("", inBand, LanguageHint.nameFor(inBand) ?: inBand)
+        } else {
+            Triple("", "", "")
+        }
+    }
+
+    /**
+     * The Leo player ended a series episode and another follows: go to
+     * the page the probe captured. False when the page offers none
+     * (a film, or a series' last episode) — the chain simply stops.
+     */
+    fun openNextEpisode(): Boolean {
+        val next = lastNextEpisodeUrl
+        if (!next.startsWith("http")) return false
+        clearFailureLatch()
+        loadUrl(next)
+        return true
+    }
+
     private fun pauseWebVideos() {
         try {
             webView?.evaluateJavascript(PAUSE_VIDEOS_SCRIPT, null)
         } catch (t: Throwable) {
             // The native player covers the screen anyway.
+        }
+    }
+
+    private fun noteSubtitleRequest(request: WebResourceRequest) {
+        // Runs on Chromium's background thread: plain fields only.
+        try {
+            val url = request.url?.toString() ?: return
+            val path = url.substringBefore('?').substringBefore('#').lowercase()
+            if (!path.endsWith(".vtt") && !path.endsWith(".srt")) return
+            subtitleUrls = (subtitleUrls + url).takeLast(8)
+            subtitleSniffedAt = SystemClock.elapsedRealtime()
+        } catch (t: Throwable) {
+            // Best-effort, like the playlist sniffer.
         }
     }
 
@@ -1159,6 +1259,7 @@ class BrowserHost(
             } catch (t: Throwable) {
                 // Host tracking is best-effort.
             }
+            sniffedPlaylistUrls = (sniffedPlaylistUrls + url).takeLast(16)
             // First playlist per page wins (see onVideoProbe): later ones are
             // usually video-only renditions. A page change (including SPA
             // navigation, which never fires onPageStarted) resets the slate.
@@ -1309,10 +1410,13 @@ class BrowserHost(
             "(function(){try{var vs=document.querySelectorAll('video');var best=null;var ba=-1;" +
                 "for(var i=0;i<vs.length;i++){var v=vs[i];var r=v.getBoundingClientRect();" +
                 "var a=r.width*r.height;if(a>ba){ba=a;best=v;}}if(!best)return null;" +
+                "var nx='';var as2=document.querySelectorAll('a[href]');" +
+                "for(var q=0;q<as2.length;q++){var at=((as2[q].textContent||'')+' '+(as2[q].getAttribute('aria-label')||''));" +
+                "if(/next\\s*episode/i.test(at)){nx=as2[q].href;break;}}" +
                 "return {src:best.currentSrc||best.src||'',t:best.currentTime||0," +
                 "d:best.duration||0,p:best.paused,r:best.readyState," +
                 "ab:(typeof best.webkitAudioDecodedByteCount==='number'?best.webkitAudioDecodedByteCount:-1)," +
-                "vb:(typeof best.webkitVideoDecodedByteCount==='number'?best.webkitVideoDecodedByteCount:-1)};" +
+                "vb:(typeof best.webkitVideoDecodedByteCount==='number'?best.webkitVideoDecodedByteCount:-1),nx:nx};" +
                 "}catch(e){return null;}})()"
 
         /**
