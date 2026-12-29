@@ -159,7 +159,7 @@ Two settings exist for awkward sites (**Menu → Settings**):
   (then reload the page): focus a row, press **OK** to pick it up, **▲ ▼** to move
   it one place at a time, **OK** again to drop it — the site saves the new order,
   so it is set-once. Turn it back off for plain navigation; it only ever touches
-  rows that look draggable.
+  rows that look draggable. If OK does nothing on a row, tell me what its handle looks like (icon, button, wording) — that is what Leo recognises it by.
 - **Stretch video to fill screen: off** (the default) — the Leo player
   matches the site's picture shape by default, black bars and all. Turn
   this on if you would rather have the picture stretch/crop to fill the

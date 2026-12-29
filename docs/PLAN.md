@@ -874,6 +874,21 @@ drag handle, resolved to sibling rows), synthesizes pointer+mouse
 `__leoDragActive`, which DpadNav honours — navigation untouched
 otherwise. Recovery seek-nudge reduced 10s → 5s per user feedback.
 Version 0.3.11 (code 18).
+
+**TV round sixteen (2026-12-25) — drag-handle recognition.** The user:
+Cinejoy's server rows are dragged by a small handle BUTTON at the left
+(the only focusable part of the row); the server-name text is not
+focusable, and 0.3.11's helper never recognised the handle. Widened
+recognition: strong signals (draggable attr, aria-grabbed, aria-label/
+title mentioning drag/reorder, any data attribute mentioning drag,
+class/id tokens drag/handle/grip/sortable/move/reorder/draggable —
+Tailwind `cursor-move` and Lucide `grip-vertical` both land here) beat
+weak ones (computed cursor grab/grabbing/move), and strong descendants
+beat a weak row-level cursor, so the pointer starts on the actual
+handle button with the row resolved as its sibling row. The synthetic
+drag is now more faithful: native event order (pointer, touch, mouse),
+touch events included, moves retargeted at elementFromPoint like a
+real pointer, slower traversal. Version 0.3.12 (code 19).
  (0.3.9 itself was not yet TV-tested; the user tests
 0.3.9+0.3.10 together.)
 

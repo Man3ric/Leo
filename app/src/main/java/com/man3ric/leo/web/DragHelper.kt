@@ -9,13 +9,21 @@ package com.man3ric.leo.web
  * cannot hold OK and press UP at the same time. This helper translates
  * the remote's sequential keys into that drag:
  *
- * - Focus a row that looks draggable (a `draggable` attribute, a grab
- *   cursor, or a drag handle inside it — strict signals only, so movie
- *   posters and ordinary links are never mistaken for rows).
+ * - Focus a row's drag handle (on Cinejoy the small handle button at the
+ *   left of each server row is the focusable part). Handle recognition
+ *   is deliberately broad — a `draggable` attribute, a grab/move cursor,
+ *   drag-word classes or icon fonts (drag, handle, grip, move,
+ *   reorder…), an aria-label mentioning drag, data attributes — with
+ *   strong signals (anything but the cursor) on descendants preferred
+ *   over a weak cursor match on the row itself, so the pointer lands
+ *   on the actual handle button. Strict enough that movie posters and
+ *   ordinary links are never mistaken for rows.
  * - OK picks the row up; UP/DOWN (or LEFT/RIGHT) drags it one slot at a
- *   time via synthesised pointer/mouse events (or HTML5 drag events for
- *   natively draggable rows), which is what sortable-list libraries
- *   listen for; OK again drops it and the site saves the new order.
+ *   time via synthesised pointer/touch/mouse events in native order,
+ *   retargeted at whatever is under the pointer like a real drag (or
+ *   HTML5 drag events for natively draggable rows), which is what
+ *   sortable-list libraries listen for; OK again drops it and the
+ *   site saves the new order.
  *
  * It registers on document capture BEFORE [DpadNav] (see pageScript's
  * ordering) and consumes only the keys it acts on. While a row is
@@ -68,29 +76,65 @@ object DragHelper {
     } catch (e) {}
   }
 
-  function selfDraggable(el) {
-    if (!el || el.nodeType !== 1) return false;
-    try {
-      if (el.getAttribute && el.getAttribute('draggable') === 'true') return true;
-    } catch (e) {}
-    try {
-      var cs = window.getComputedStyle(el);
-      if (cs && (cs.cursor === 'grab' || cs.cursor === 'grabbing')) return true;
-    } catch (e) {}
+  function tokenHit(el) {
     var padded = ' ' + (classText(el) + ' ' + (el.id || '')).toLowerCase()
       .split(/[\s_-]+/).join(' ') + ' ';
     return padded.indexOf(' drag ') >= 0 || padded.indexOf(' handle ') >= 0 ||
-      padded.indexOf(' grip ') >= 0 || padded.indexOf(' sortable ') >= 0;
+      padded.indexOf(' grip ') >= 0 || padded.indexOf(' sortable ') >= 0 ||
+      padded.indexOf(' move ') >= 0 || padded.indexOf(' reorder ') >= 0 ||
+      padded.indexOf(' draggable ') >= 0;
+  }
+
+  // Strong signals: anything that says "I am for dragging" outright.
+  function strongDraggable(el) {
+    if (!el || el.nodeType !== 1) return false;
+    try {
+      if (el.getAttribute) {
+        if (el.getAttribute('draggable') === 'true') return true;
+        if (el.getAttribute('aria-grabbed') === 'true') return true;
+        var label = ((el.getAttribute('aria-label') || '') + ' ' +
+          (el.getAttribute('title') || '')).toLowerCase();
+        if (label.indexOf('drag') >= 0 || label.indexOf('reorder') >= 0) {
+          return true;
+        }
+        var attrs = el.attributes;
+        if (attrs) {
+          for (var a = 0; a < attrs.length; a++) {
+            if (attrs[a].name.toLowerCase().indexOf('drag') >= 0) return true;
+          }
+        }
+      }
+    } catch (e) {}
+    return tokenHit(el);
+  }
+
+  // Weak signal: the pointer style of a drag affordance.
+  function weakDraggable(el) {
+    if (!el || el.nodeType !== 1) return false;
+    try {
+      var cs = window.getComputedStyle(el);
+      return !!cs && (cs.cursor === 'grab' || cs.cursor === 'grabbing' ||
+        cs.cursor === 'move');
+    } catch (e) { return false; }
   }
 
   function findHandleIn(root) {
     if (!root || root.nodeType !== 1) return null;
-    if (selfDraggable(root)) return root;
     var kids = [];
-    try { kids = root.querySelectorAll('*'); } catch (e) { return null; }
+    try { kids = root.querySelectorAll('*'); } catch (e) { kids = []; }
     var lim = Math.min(kids.length, 60);
-    for (var i = 0; i < lim; i++) {
-      if (selfDraggable(kids[i])) return kids[i];
+    var i;
+    // Strong on the element itself first (the focused handle button),
+    // then strong on descendants (the icon inside it, or the handle
+    // button inside a row) — so the pointer lands on the real handle,
+    // not merely on a row that happens to carry a grab cursor.
+    if (strongDraggable(root)) return root;
+    for (i = 0; i < lim; i++) {
+      if (strongDraggable(kids[i])) return kids[i];
+    }
+    if (weakDraggable(root)) return root;
+    for (i = 0; i < lim; i++) {
+      if (weakDraggable(kids[i])) return kids[i];
     }
     return null;
   }
@@ -230,6 +274,24 @@ object DragHelper {
     (el || document).dispatchEvent(ev);
   }
 
+  function fireTouch(type, el, x, y, isEnd) {
+    if (!el || el.nodeType !== 1) return;
+    var t = null;
+    try {
+      t = new Touch({ identifier: 7, target: el, clientX: x, clientY: y });
+    } catch (e) { return; }
+    var ev = null;
+    try {
+      ev = new TouchEvent(type, {
+        bubbles: true, cancelable: true, composed: true,
+        touches: isEnd ? [] : [t],
+        targetTouches: isEnd ? [] : [t],
+        changedTouches: [t]
+      });
+    } catch (e) { return; }
+    el.dispatchEvent(ev);
+  }
+
   function dragOnce(item, handle, target, dir) {
     var useHtml5 = false;
     try {
@@ -278,28 +340,45 @@ object DragHelper {
       })();
       return;
     }
+    function moveTargets(x, y) {
+      var list = [];
+      var el = null;
+      try { el = document.elementFromPoint(x, y); } catch (e) {}
+      if (el) list.push(el);
+      if (handle && handle !== el) list.push(handle);
+      list.push(document);
+      return list;
+    }
+    function fireMove(x, y) {
+      var targets = moveTargets(x, y);
+      for (var k = 0; k < targets.length; k++) {
+        firePointer('pointermove', targets[k], x, y, 1);
+        fireTouch('touchmove', targets[k], x, y, false);
+        fireMouse('mousemove', targets[k], x, y, 1);
+      }
+    }
     firePointer('pointerdown', handle, sx, sy, 1);
+    fireTouch('touchstart', handle, sx, sy, false);
     fireMouse('mousedown', handle, sx, sy, 1);
-    var steps2 = 8;
+    setTimeout(function () { fireMove(sx, sy); }, 30);
+    var steps2 = 10;
     var j = 0;
     (function stepPointer() {
       j++;
       var t2 = j / steps2;
-      var x2 = sx + (ex - sx) * t2;
-      var y2 = sy + (ey - sy) * t2;
-      firePointer('pointermove', document, x2, y2, 1);
-      fireMouse('mousemove', document, x2, y2, 1);
-      firePointer('pointermove', handle, x2, y2, 1);
+      fireMove(sx + (ex - sx) * t2, sy + (ey - sy) * t2);
       if (j < steps2) {
-        setTimeout(stepPointer, 45);
+        setTimeout(stepPointer, 55);
       } else {
         setTimeout(function () {
-          firePointer('pointerup', document, ex, ey, 0);
-          fireMouse('mouseup', document, ex, ey, 0);
-          firePointer('pointerup', handle, ex, ey, 0);
-          fireMouse('mouseup', handle, ex, ey, 0);
+          var targets = moveTargets(ex, ey);
+          for (var k = 0; k < targets.length; k++) {
+            firePointer('pointerup', targets[k], ex, ey, 0);
+            fireTouch('touchend', targets[k], ex, ey, true);
+            fireMouse('mouseup', targets[k], ex, ey, 0);
+          }
           refocus(item);
-        }, 60);
+        }, 70);
       }
     })();
   }
