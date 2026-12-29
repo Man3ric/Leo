@@ -26,11 +26,11 @@ object NextEpisode {
     private val EPISODE_KEYS = listOf("ep", "episode", "e")
 
     private val PATH_SEASON_EPISODE = Regex(
-        "/season[-_]?(\\d+)[^/]*?/episode[-_]?(\\d+)",
+        "/season[-_/]?(\\d+)[^/]*?/episode[-_/]?(\\d+)",
         RegexOption.IGNORE_CASE,
     )
     private val PATH_SXE = Regex("/s(\\d{1,2})e(\\d{1,3})(?!\\d)", RegexOption.IGNORE_CASE)
-    private val PATH_EPISODE_ONLY = Regex("/episode[-_]?(\\d+)", RegexOption.IGNORE_CASE)
+    private val PATH_EPISODE_ONLY = Regex("/episode[-_/]?(\\d+)", RegexOption.IGNORE_CASE)
 
     /** Ordered next-episode candidates for [url]; empty for films/unknowns. */
     fun candidatesFor(url: String): List<String> {
