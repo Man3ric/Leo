@@ -28,7 +28,10 @@ package com.man3ric.leo.web
  * It registers on document capture BEFORE [DpadNav] (see pageScript's
  * ordering) and consumes only the keys it acts on. While a row is
  * picked up, `window.__leoDragActive` tells DpadNav to stand down, so
- * arrows move the row instead of the focus ring. With the setting off
+ * arrows move the row instead of the focus ring. BACK drops via
+ * window.__leoDropDrag (the activity asks, since BACK never reaches
+ * page JS), and a watchdog drops a drag whose row vanished or sat
+ * idle — the remote can never be trapped. With the setting off
  * this script is never injected and navigation is exactly as before.
  *
  * Written in ES5 like the rest of the injected scripts, and with no
@@ -51,6 +54,7 @@ object DragHelper {
   var hintedOutline = null;
   var hintEl = null;
   var hintTimer = null;
+  var lastDragKeyAt = 0;
 
   function classText(el) {
     try {
@@ -206,6 +210,16 @@ object DragHelper {
     var tabbable = false;
     try { tabbable = el.tabIndex !== undefined && el.tabIndex >= 0; } catch (e) {}
     if (!(tag === 'BUTTON' || tag === 'A' || role === 'button' || tabbable)) return false;
+    // Form controls and toggle switches are never drag handles,
+    // however icon-like they look at a row's edge.
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return false;
+    if (role === 'switch' || role === 'checkbox' || role === 'radio' ||
+        role === 'tab' || role === 'menuitemcheckbox' ||
+        role === 'menuitemradio') return false;
+    try {
+      if (el.getAttribute('aria-checked') !== null ||
+          el.getAttribute('aria-pressed') !== null) return false;
+    } catch (e) {}
     if (visibleTextWidth(el) > 48) return false;
     var er = rectOf(el);
     var rr = rectOf(row);
@@ -232,6 +246,18 @@ object DragHelper {
     return n;
   }
 
+  // Settings-style rows (toggles, inputs) are not sortable rows,
+  // however icon-like their edge control looks.
+  function rowHasFormControls(row) {
+    var els = row.querySelectorAll(
+      'input,select,textarea,[role="switch"],[role="checkbox"],[aria-checked]');
+    for (var i = 0; i < els.length; i++) {
+      var r = rectOf(els[i]);
+      if (r.width > 0 && r.height > 0) return true;
+    }
+    return false;
+  }
+
   // Structural fallback for handles that carry no drag signals at
   // all: a small icon-only control at the edge of a WIDE, SHORT list
   // row (width at least 1.8x height — server/settings rows yes, poster
@@ -246,6 +272,7 @@ object DragHelper {
         var rr = rectOf(n);
         if (rr.width > 0 && rr.height > 0 &&
             rr.width >= rr.height * 1.8 &&
+            !rowHasFormControls(n) &&
             tabbableVisibleCount(n) <= 2) {
           if (isEdgeIconCandidate(el, n)) return { item: n, handle: el };
           var kids = n.querySelectorAll('button,a[href],[role="button"],[tabindex]');
@@ -332,19 +359,41 @@ object DragHelper {
       picked.style.setProperty('outline', '3px dashed #4da3ff', 'important');
       picked.style.outlineOffset = '-3px';
     } catch (e) {}
-    showHint('▲▼ move · OK drop');
+    showHint('▲▼ move · OK/BACK drop');
   }
 
   function drop() {
     if (!picked) return;
-    restoreOutline(picked, pickedOutline);
-    try { picked.style.outlineOffset = pickedOffset; } catch (e) {}
+    var item = picked;
+    restoreOutline(item, pickedOutline);
+    try { item.style.outlineOffset = pickedOffset; } catch (e) {}
     picked = null;
     pickedHandle = null;
     pickedOutline = null;
     window.__leoDragActive = false;
     hideHint();
+    // Keep the remote where the action was, so navigation resumes
+    // from the dropped row instead of wherever focus fell.
+    if (document.contains(item)) refocus(item);
   }
+
+  // Android BACK never reaches page JS; the browser activity calls
+  // this to drop first. Returns true when a drag was active.
+  window.__leoDropDrag = function () {
+    if (!picked) return false;
+    drop();
+    return true;
+  };
+
+  // Fail-safe: a drag whose row was re-rendered away, or left idle
+  // too long, drops itself instead of trapping the remote forever.
+  setInterval(function () {
+    try {
+      if (!picked) return;
+      if (!document.contains(picked)) { drop(); return; }
+      if (lastDragKeyAt && Date.now() - lastDragKeyAt > 45000) drop();
+    } catch (e) {}
+  }, 800);
 
   function rectOf(el) {
     var r = el.getBoundingClientRect();
@@ -521,6 +570,7 @@ object DragHelper {
       var isEnter = key === 'Enter' || code === 13;
       var isSpace = key === ' ' || key === 'Spacebar' || code === 32;
       if (picked) {
+        lastDragKeyAt = Date.now();
         if (isEnter || isSpace) {
           e.preventDefault(); e.stopPropagation(); drop();
         } else if (key === 'Escape' || code === 27) {

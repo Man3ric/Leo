@@ -445,34 +445,51 @@ class BrowserActivity : ComponentActivity() {
         if (chromeVisible) scheduleAutoHide()
     }
 
+    /** True while a BACK-press drag check is in flight. */
+    private var backDropCheckPending = false
+
     private fun wireBack() {
         onBackPressedDispatcher.addCallback(this) {
-            when {
-                // In page fullscreen, BACK leaves fullscreen — the site's
-                // own controls may never appear for a remote user.
-                fullscreenActive -> host.exitFullscreen()
-
-                urlField.hasFocus() -> {
-                    // Typing: BACK closes the keyboard, nothing more.
-                    urlField.clearFocus()
-                    hideIme()
-                    host.requestPageFocus()
-                    scheduleAutoHide()
+            // A picked-up remote drag owns BACK first: dropping the
+            // row is what BACK means mid-drag. (Page JS never sees
+            // the BACK key, so the host asks it explicitly.) Only
+            // when no drag is active does BACK do its usual job.
+            if (!backDropCheckPending) {
+                backDropCheckPending = true
+                host.dropDragIfActive { dropped ->
+                    backDropCheckPending = false
+                    if (!dropped) performBack()
                 }
-
-                host.canGoBack() -> {
-                    // With the toolbar up, BACK tucks it away first —
-                    // taking the user away from the page they just opened
-                    // the toolbar over would be a nasty surprise.
-                    if (chromeVisible) hideChrome() else host.goBack()
-                }
-
-                chromeVisible -> finish()
-
-                // Start of the history, toolbar hidden: bring the toolbar
-                // up (one more BACK then leaves, via the branch above).
-                else -> showChrome()
             }
+        }
+    }
+
+    private fun performBack() {
+        when {
+            // In page fullscreen, BACK leaves fullscreen — the site's
+            // own controls may never appear for a remote user.
+            fullscreenActive -> host.exitFullscreen()
+
+            urlField.hasFocus() -> {
+                // Typing: BACK closes the keyboard, nothing more.
+                urlField.clearFocus()
+                hideIme()
+                host.requestPageFocus()
+                scheduleAutoHide()
+            }
+
+            host.canGoBack() -> {
+                // With the toolbar up, BACK tucks it away first —
+                // taking the user away from the page they just opened
+                // the toolbar over would be a nasty surprise.
+                if (chromeVisible) hideChrome() else host.goBack()
+            }
+
+            chromeVisible -> finish()
+
+            // Start of the history, toolbar hidden: bring the toolbar
+            // up (one more BACK then leaves, via the branch above).
+            else -> showChrome()
         }
     }
 

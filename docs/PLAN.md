@@ -942,6 +942,22 @@ next candidate — season opener after a finale — and stopping with a toast
 when none play. Audio-language hint additionally falls back to the page's
 `dp` slug (`?dp=inception-hindi-…`), which encodes Cinejoy's language
 variant. Version 0.3.14 (code 21).
+
+**TV round nineteen (2026-12-25) — freshest-server streams, hold-until-retry,
+drag exits.** User TV verdict on 0.3.14: drag works (Solara to top ✓) but
+could not be exited (had to kill the app) and false-matched settings toggles;
+after a mid-page server switch Leo handed over the OLD server's stale stream;
+leaving Leo's player auto-re-grabbed after the suppress window. Fixes:
+(1) Sniffer keeps the first (master) playlist PER HOST; handoff uses the most
+recently active host's master, so a server switch hands over the new server.
+Blocked hosts never enter the map. (2) Voluntary BACK-out of Leo's player now
+holds takeover indefinitely (handoffHeldByUser) until toolbar retry re-arms
+and instantly poll-takes-over; failure-latch semantics unchanged.
+(3) Drag: BACK never reaches page JS — the activity now asks the page
+(window.__leoDropDrag) before every BACK; drop() refocuses the row; a
+watchdog auto-drops vanished/idle (45s) drags; structural tier excludes
+form controls, switch/checkbox/radio roles and aria-checked/pressed
+candidates, and rows containing form controls. Version 0.3.15 (code 22).
  (0.3.9 itself was not yet TV-tested; the user tests
 0.3.9+0.3.10 together.)
 

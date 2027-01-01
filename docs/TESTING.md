@@ -157,8 +157,11 @@ Two settings exist for awkward sites (**Menu → Settings**):
 - **Remote drag for lists: off** (Settings) — sites like Cinejoy ask you to drag
   server rows into your preferred order, which a remote cannot do. Turn this on
   (then reload the page): focus a row, press **OK** to pick it up, **▲ ▼** to move
-  it one place at a time, **OK** again to drop it — the site saves the new order,
-  so it is set-once. Turn it back off for plain navigation; it only ever touches
+  it one place at a time, **OK** or **BACK** again to drop it — the site saves the
+  new order, so it is set-once. BACK always gets you out of drag mode (and a drag
+  whose row disappears frees itself instead of trapping the remote), and
+  settings-style rows with toggles/inputs are never treated as draggable. Turn
+  it back off for plain navigation; it only ever touches
   rows that look draggable. If OK still does nothing on the server list, Leo now
   tells you why: a pill at the bottom reads “Leo drag: no handle recognised on …”
   followed by the element it was looking at. Read me that pill text (a photo is
@@ -197,7 +200,12 @@ Scroll down if you want the rest — a photo of the whole report is even better,
 | # | Check | How | Should look like |
 |---|---|---|---|
 | 1 | **Settings scrolls both ways** | **MENU → Settings**, then keep pressing **DOWN** | The list follows the highlight down to the last toggle (*Leo player for streams*); **UP** scrolls back. Every setting is reachable |
-| 2 | **The Leo player shows the picture** | Play a film and let Leo take over | Picture **and** sound together, in the film's own shape with black bars where needed — the same aspect ratio the site's player shows. The built-in player now recovers like the site's does: if the stream hiccups mid-film (a brief "Recovering the stream…" message), it skips a little way forward (and re-fetches the stream if that isn't enough) and carries on instead of quitting. If it ever freezes on that message instead, press RIGHT once to seek forward — and tell me, because that tells me which cure works on your TV. Only if it truly can't play does it hand you straight back to the site's player — you may glimpse "Couldn't play this stream" — at the same spot, and it will not grab that film again. If the picture plays silent without that message, photograph the top of Diagnostics: the player logs its track choices (and languages) there on every start. Any key shows seek/volume/time — **hold** LEFT/RIGHT and the seek accelerates (10s taps, then bigger skips the longer you hold) — they tuck away, BACK returns to the page, and the site's player resumes the film exactly where Leo's left off (never from the start). When the film has more than one audio language, Leo's player
+| 2 | **The Leo player shows the picture** | Play a film and let Leo take over | Picture **and** sound together, in the film's own shape with black bars where needed — the same aspect ratio the site's player shows. The built-in player now recovers like the site's does: if the stream hiccups mid-film (a brief "Recovering the stream…" message), it skips a little way forward (and re-fetches the stream if that isn't enough) and carries on instead of quitting. If it ever freezes on that message instead, press RIGHT once to seek forward — and tell me, because that tells me which cure works on your TV. Only if it truly can't play does it hand you straight back to the site's player — you may glimpse "Couldn't play this stream" — at the same spot, and it will not grab that film again. Switching servers in the
+site's own player after stepping back: Leo's next takeover now uses the **new**
+server's stream (e.g. Nebula 1080p), not the old one. And stepping back out of
+Leo's player on purpose now **stays** out — Leo will not grab the film again on
+its own; press **Leo player: retry** in the toolbar (MENU) whenever you want it
+to take over the currently playing stream, which it then does immediately. If the picture plays silent without that message, photograph the top of Diagnostics: the player logs its track choices (and languages) there on every start. Any key shows seek/volume/time — **hold** LEFT/RIGHT and the seek accelerates (10s taps, then bigger skips the longer you hold) — they tuck away, BACK returns to the page, and the site's player resumes the film exactly where Leo's left off (never from the start). When the film has more than one audio language, Leo's player
 now picks the same language the site's player is using (Leo reads it from the page
 address and the stream requests). **Subtitles** come with it too: Leo takes the
 subtitle tracks the site's player declares — the one the site is showing, or the

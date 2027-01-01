@@ -122,17 +122,41 @@ class BrowserHost(
         hasNext: Boolean,
     ) -> Unit)? = null
 
-    @Volatile
-    private var sniffedPlaylistUrl: String = ""
+    /**
+     * One master playlist per stream HOST (url/headers + first/last
+     * seen). The first playlist a host serves is its master (later
+     * ones are video-only renditions — keeping the last was the
+     * silent-film bug). Different hosts are different servers: when
+     * the user switches servers mid-page we must hand over the NEW
+     * server's master, not the previous server's stale one. The map
+     * snapshot is replaced atomically (the sniffer writes from
+     * Chromium threads); [playlistLock] serialises updates/resets.
+     */
+    private class PlaylistRecord(
+        val url: String,
+        val headers: Map<String, String>,
+        val firstAt: Long,
+        var lastAt: Long,
+    )
+
+    private val playlistLock = Any()
 
     @Volatile
-    private var sniffedPlaylistHeaders: Map<String, String> = emptyMap()
+    private var playlistsByHost: Map<String, PlaylistRecord> = emptyMap()
 
+    /** Last playlist request seen anywhere (trial freshness). */
     @Volatile
-    private var sniffedPlaylistAt: Long = 0L
+    private var lastPlaylistSniffAt: Long = 0L
 
     private var lastHandoffAt: Long = 0L
     private var suppressHandoffUntil: Long = 0L
+
+    /**
+     * The user left Leo's player on purpose: stay with the site's
+     * player until the toolbar "Leo player: retry" re-arms takeover.
+     * (Previously a timed suppression merely delayed the next grab.)
+     */
+    private var handoffHeldByUser: Boolean = false
 
     /** Stream (query-free) the Leo player last failed on; never re-grab it. */
     private var failedStreamKey: String? = null
@@ -656,9 +680,8 @@ class BrowserHost(
                 trialCandidates = emptyList()
             }
             if (url.startsWith("http")) lastUrl = url
-            sniffedPlaylistUrl = ""
-            sniffedPlaylistHeaders = emptyMap()
-            sniffedPlaylistAt = 0L
+            synchronized(playlistLock) { playlistsByHost = emptyMap() }
+            lastPlaylistSniffAt = 0L
             sniffPageUrl = url
             sniffedPlaylistUrls = emptyList()
             subtitleUrls = emptyList()
@@ -748,7 +771,7 @@ class BrowserHost(
             view: WebView,
             request: WebResourceRequest,
         ): Boolean {
-            if (nativePlayerEnabled && request.isForMainFrame) {
+            if (nativePlayerEnabled && !handoffHeldByUser && request.isForMainFrame) {
                 val target = request.url?.toString().orEmpty()
                 if (isDirectMediaUrl(target)) {
                     onOpenNativePlayer?.invoke(
@@ -937,12 +960,16 @@ class BrowserHost(
 
     /**
      * The user just came back from the Leo player: do not re-hijack for
-     * a while, and put the site's player back where Leo's left off —
+     * a while (now: until the user re-arms via the toolbar retry),
+     * and put the site's player back where Leo's left off —
      * it was paused at the handoff spot, which reads as "the film
      * restarted" otherwise.
      */
     fun noteNativePlayerClosed(positionMs: Long = 0L) {
-        suppressHandoffUntil = SystemClock.elapsedRealtime() + HANDOFF_SUPPRESS_MILLIS
+        // Leaving on purpose means staying with the site's player:
+        // no automatic re-grab until the user re-arms via the toolbar
+        // retry. The position hand-back still applies.
+        handoffHeldByUser = true
         resumeWebVideoAt(positionMs)
     }
 
@@ -967,6 +994,26 @@ class BrowserHost(
 
     private fun streamKeyOf(url: String): String =
         url.substringBefore('?').substringBefore('#')
+
+    /**
+     * The playlist to hand over for [pageUrl]: the most recently
+     * active server host's MASTER playlist (its first-seen one).
+     * Switching servers mid-page fetches the new server's master, so
+     * its host becomes the freshest and wins — the previous server's
+     * stream is never handed over stale.
+     */
+    private fun chosenPlaylist(pageUrl: String?): PlaylistRecord? {
+        if (pageUrl.isNullOrBlank() || sniffPageUrl != pageUrl) return null
+        val now = SystemClock.elapsedRealtime()
+        val record = playlistsByHost.values.maxByOrNull { it.lastAt } ?: return null
+        return if (now - record.lastAt < PLAYLIST_FRESH_MILLIS ||
+            now - record.firstAt < PLAYLIST_FRESH_MILLIS
+        ) {
+            record
+        } else {
+            null
+        }
+    }
 
     /**
      * Polls the page for a playing <video> and hands it to the Leo player.
@@ -1001,9 +1048,8 @@ class BrowserHost(
         if (!pageNow.isNullOrBlank()) {
             currentPageUrl = pageNow
             if (sniffPageUrl != null && sniffPageUrl != pageNow) {
-                sniffedPlaylistUrl = ""
-                sniffedPlaylistHeaders = emptyMap()
-                sniffedPlaylistAt = 0L
+                synchronized(playlistLock) { playlistsByHost = emptyMap() }
+                lastPlaylistSniffAt = 0L
                 sniffPageUrl = pageNow
                 sniffedPlaylistUrls = emptyList()
                 subtitleUrls = emptyList()
@@ -1052,7 +1098,9 @@ class BrowserHost(
         if (paused || readyState < 2) return
 
         val now = SystemClock.elapsedRealtime()
-        if (now < suppressHandoffUntil || now - lastHandoffAt < HANDOFF_COOLDOWN_MILLIS) return
+        if (handoffHeldByUser || now < suppressHandoffUntil ||
+            now - lastHandoffAt < HANDOFF_COOLDOWN_MILLIS
+        ) return
 
         val pageNow = webView?.url
         val chosenUrl: String
@@ -1061,11 +1109,10 @@ class BrowserHost(
             isDirectMediaUrl(src) -> chosenUrl = src
 
             (src.startsWith("blob:") || src.isBlank()) &&
-                sniffedPlaylistUrl.isNotBlank() &&
-                sniffPageUrl == pageNow &&
-                now - sniffedPlaylistAt < PLAYLIST_FRESH_MILLIS -> {
-                chosenUrl = sniffedPlaylistUrl
-                headers.putAll(sniffedPlaylistHeaders)
+                chosenPlaylist(pageNow) != null -> {
+                val record = chosenPlaylist(pageNow)!!
+                chosenUrl = record.url
+                headers.putAll(record.headers)
             }
 
             else -> return
@@ -1382,7 +1429,7 @@ class BrowserHost(
     private fun checkNextEpisodeTrial(playingNow: Boolean) {
         if (trialIndex < 0) return
         val now = SystemClock.elapsedRealtime()
-        if (playingNow || sniffedPlaylistAt > trialStartedAt) {
+        if (playingNow || lastPlaylistSniffAt > trialStartedAt) {
             trialIndex = -1
             trialCandidates = emptyList()
             return
@@ -1447,21 +1494,41 @@ class BrowserHost(
                 // Host tracking is best-effort.
             }
             sniffedPlaylistUrls = (sniffedPlaylistUrls + url).takeLast(16)
-            // First playlist per page wins (see onVideoProbe): later ones are
-            // usually video-only renditions. A page change (including SPA
-            // navigation, which never fires onPageStarted) resets the slate.
+            val now = SystemClock.elapsedRealtime()
+            lastPlaylistSniffAt = now
+            // First playlist PER HOST wins (see chosenPlaylist): later ones
+            // from the same host are usually video-only renditions, while
+            // a new host is a new server whose master must replace the old
+            // server's. A page change (including SPA navigation, which
+            // never fires onPageStarted) resets the slate. Blocked hosts
+            // (ads/trackers) never enter the map, so they cannot pose as
+            // the current server.
             val pageNow = currentPageUrl.takeIf { it.isNotBlank() }
-            if (pageNow != null && pageNow != sniffPageUrl) {
-                sniffPageUrl = pageNow
-                sniffedPlaylistUrl = ""
-            }
-            if (sniffedPlaylistUrl.isBlank()) sniffedPlaylistUrl = url
-            sniffedPlaylistHeaders = try {
-                HashMap(request.requestHeaders)
+            val hostKey = try {
+                request.url.host?.lowercase().orEmpty()
             } catch (t: Throwable) {
-                emptyMap()
+                ""
             }
-            sniffedPlaylistAt = SystemClock.elapsedRealtime()
+            synchronized(playlistLock) {
+                if (pageNow != null && pageNow != sniffPageUrl) {
+                    sniffPageUrl = pageNow
+                    playlistsByHost = emptyMap()
+                }
+                if (hostKey.isNotBlank() && !Blocklist.isBlocked(url)) {
+                    val existing = playlistsByHost[hostKey]
+                    if (existing != null) {
+                        existing.lastAt = now
+                    } else {
+                        val headers = try {
+                            HashMap(request.requestHeaders)
+                        } catch (t: Throwable) {
+                            emptyMap()
+                        }
+                        playlistsByHost = playlistsByHost +
+                            (hostKey to PlaylistRecord(url, headers, now, now))
+                    }
+                }
+            }
         } catch (t: Throwable) {
             // Sniffing is best-effort; it must never kill a page load.
         }
@@ -1513,11 +1580,40 @@ class BrowserHost(
 
     /** Toolbar "Leo player: retry": forgets the failure latch on demand. */
     fun retryNativePlayer() {
+        handoffHeldByUser = false
         clearFailureLatch()
+        // Take over the currently-playing stream right away (the user
+        // explicitly re-armed; do not wait for the next poll tick).
+        try {
+            webView?.let { pollVideo(it) }
+        } catch (t: Throwable) {
+            // The poll picks it up within a second anyway.
+        }
         try {
             prefs.recordFailure("Leo player re-armed by user (toolbar)")
         } catch (t: Throwable) {
             // Diagnostics are best-effort.
+        }
+    }
+
+    /**
+     * Drops an in-progress remote drag in the page, if one is active.
+     * BACK never reaches page JS (Android takes it), so the activity
+     * asks here first: [onResult] hears whether a drag was dropped
+     * (true) or there was nothing to drop (false).
+     */
+    fun dropDragIfActive(onResult: (Boolean) -> Unit) {
+        try {
+            val web = webView
+            if (web == null) {
+                onResult(false)
+            } else {
+                web.evaluateJavascript(
+                    "(window.__leoDropDrag?__leoDropDrag():false)",
+                ) { result -> onResult(result == "true") }
+            }
+        } catch (t: Throwable) {
+            onResult(false)
         }
     }
 
@@ -1577,7 +1673,6 @@ class BrowserHost(
         const val FIRST_FRAME_RETRY_MILLIS = 450L
         const val VIDEO_POLL_MILLIS = 1_000L
         const val HANDOFF_COOLDOWN_MILLIS = 20_000L
-        const val HANDOFF_SUPPRESS_MILLIS = 60_000L
         const val PLAYLIST_FRESH_MILLIS = 10 * 60_000L
 
         /** How long a Leo-player return position waits for the site's video to reappear. */
